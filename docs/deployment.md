@@ -1,6 +1,6 @@
 # Deployment
 
-This project is designed to deploy to a single EC2 instance using Docker Compose and Nginx.
+These notes describe the previous single-instance EC2 deployment. The frontend image, Next.js environment variables and sample workflow names below are historical examples. For the current React/Vite checkout, see [deployment context](architecture.md#deployment-context) and [local development](../README.md#local-development). The web container still needs to be reconciled with the Vite build before this procedure can be used for that frontend.
 
 ## Expected Layout On EC2
 

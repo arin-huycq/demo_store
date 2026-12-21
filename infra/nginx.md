@@ -1,11 +1,11 @@
 # Nginx Reverse Proxy
 
-Production traffic is terminated by Nginx on the EC2 host.
+This is the earlier single-host example for EC2. The [repository template](nginx/app.conf.template) routes both `/api/backend/` and `/ws` to backend nodes. See [deployment context](../docs/architecture.md#deployment-context) for the React/Vite migration.
 
 ## Responsibilities
 
-- Serve HTTPS on ports 80 and 443.
-- Proxy frontend traffic to the Next.js container on `127.0.0.1:3000`.
+- Accept HTTP on port 80 and terminate HTTPS on port 443 once TLS is configured.
+- Proxy frontend traffic to the previous Next.js container on `127.0.0.1:3000` in this example.
 - Proxy backend API traffic to the Spring Boot container on `127.0.0.1:8080`.
 - Keep public users away from direct container ports. Only Nginx should be public.
 

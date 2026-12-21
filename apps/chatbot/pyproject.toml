@@ -1,0 +1,26 @@
+[project]
+name = "demo-store-chatbot"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "grpcio>=1.86.1",
+    "protobuf>=7.37.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"
+
+[dependency-groups]
+dev = [
+    "grpcio-tools>=1.86.1",
+    "pytest>=9.2.0",
+]
+rest-example = [
+    "fastapi>=0.168.3",
+    "uvicorn>=0.58.0",
+]

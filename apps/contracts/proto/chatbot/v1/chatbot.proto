@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package chatbot.v1;
+
+option java_package = "com.quochuy.chatbot.v1";
+option java_multiple_files = true;
+option java_outer_classname = "ChatbotProto";
+
+service ChatbotService {
+  rpc GenerateReply(GenerateReplyRequest)
+      returns (GenerateReplyResponse);
+}
+
+enum RoutingMode {
+  ROUTING_MODE_UNSPECIFIED = 0;
+  GENERAL_ONLY = 1;
+  FULL = 2;
+}
+
+enum MessageRole {
+  MESSAGE_ROLE_UNSPECIFIED = 0;
+  USER = 1;
+  ASSISTANT = 2;
+}
+
+enum AnswerSource {
+  ANSWER_SOURCE_UNSPECIFIED = 0;
+  FAQ = 1;
+  CACHE = 2;
+  BUSINESS = 3;
+  RAG = 4;
+  GENERAL = 5;
+}
+
+enum ModelOperation {
+  MODEL_OPERATION_UNSPECIFIED = 0;
+  GENERATION = 1;
+  EMBEDDING = 2;
+  VISION = 3;
+}
+
+message Message {
+  string message_id = 1;
+  MessageRole role = 2;
+  string content = 3;
+}
+
+message GenerateReplyRequest {
+  string request_id = 1;
+  uint32 attempt = 2;
+  string conversation_id = 3;
+  string assistant_code = 4;
+  string question = 5;
+  repeated Message history = 6;
+  RoutingMode routing_mode = 7;
+}
+
+message ModelUsage {
+  ModelOperation operation = 1;
+  string provider = 2;
+  string model = 3;
+  uint64 latency_ms = 4;
+
+  optional uint32 prompt_tokens = 5;
+  optional uint32 completion_tokens = 6;
+  optional uint32 total_tokens = 7;
+}
+
+message GenerateReplyResponse {
+  string request_id = 1;
+  uint32 attempt = 2;
+  string content = 3;
+  AnswerSource source = 4;
+  uint64 latency_ms = 5;
+  repeated ModelUsage usage = 6;
+}

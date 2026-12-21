@@ -50,3 +50,6 @@ RAG document pipeline used by that reply flow.
   clear provider boundary.
 - `AiResponseRouter` should remain the only place that decides answer source
   priority. Other services should gather data or execute a chosen path.
+## Luồng xử lý AI hiện tại 
+### 1.Luồng gửi và nhận tin nhắn
+![img.png](img.png)

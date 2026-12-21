@@ -1,36 +1,27 @@
 # Store React
 
-Ứng dụng bán nội thất dùng React 18, React Router, TanStack Query và Vite. Giao diện tiếng Việt, dùng ảnh từ module Store gốc và lấy dữ liệu từ API của `store-springboot`.
+Ứng dụng bán nội thất dùng React 18, React Router, TanStack Query và Vite. Giao diện tiếng Việt, dùng ảnh từ module Store gốc và lấy dữ liệu từ Spring Boot trong `apps/api`. Xem [quy ước frontend](AGENTS.md).
 
 ## Chạy trên Windows
 
-Cần Node.js 20.19+ hoặc 22.12+ và Spring Boot đang kết nối với PostgreSQL có dữ liệu Store. Dùng tài khoản có sẵn trong cơ sở dữ liệu đó. Tài khoản có `ROLE_ADMIN` mở được khu vực quản trị.
+Cần Node.js theo [package.json](package.json). Khởi động PostgreSQL, Redis, RabbitMQ và Spring Boot theo [README gốc](../../README.md#local-development). Dùng tài khoản thử trong DB dev. Tài khoản có `ROLE_ADMIN` mở được khu vực quản trị.
 
-Mở PowerShell tại thư mục `project-root` và chạy các lệnh sau.
+Mở cửa sổ PowerShell khác tại gốc `demo_store` và chạy các lệnh sau.
 
 ```powershell
-Set-Location .\store-react
+Set-Location .\apps\web
 npm.cmd ci
 npm.cmd run dev
 ```
 
 Mở [http://localhost:3000](http://localhost:3000). Cổng 3000 khớp mặc định của Spring Boot cho URL frontend và callback sản phẩm. Proxy mặc định gọi `http://127.0.0.1:8080`. Để dùng backend hoặc cổng khác, sao chép `.env.example` thành `.env` và đặt `STORE_BACKEND_URL` hoặc `STORE_PORT`.
 
-Nếu cần khởi động Spring Boot, có thể chạy JAR đã build từ một cửa sổ PowerShell khác. Đặt thông tin datasource của môi trường phát triển trước khi chạy và dùng profile `dev` để chọn cấu hình phát triển.
+Nếu đổi cổng React, cập nhật `FRONTEND_URL`, `NEXT_REVALIDATE_PRODUCTS_URL` ở tiến trình Spring và redirect URI Google tương ứng.
+
+Các lệnh kiểm tra từ `apps/web`.
 
 ```powershell
-Set-Location .\store-react
-$env:FRONTEND_URL = 'http://localhost:3000'
-$env:NEXT_REVALIDATE_PRODUCTS_URL = 'http://127.0.0.1:3000/api/revalidate/products'
-$env:RAG_STORAGE_LOCAL_ROOT = '.runtime/uploads/rag'
-java -jar ..\store-springboot\store\target\store-0.0.1-SNAPSHOT.jar --spring.profiles.active=dev
-```
-
-Nếu chưa có JAR, chạy Maven wrapper từ `store-springboot\store` với `.\mvnw.cmd -Dspring-boot.run.profiles=dev spring-boot:run`. Dùng cùng các biến môi trường cho Spring ở trên. Nếu đổi cổng React, cập nhật cả URL frontend, URL callback và redirect URI Google tương ứng.
-
-Các lệnh kiểm tra bản build tại máy.
-
-```powershell
+npm.cmd run check
 npm.cmd run build
 npm.cmd run preview
 ```
@@ -61,14 +52,14 @@ Các đường dẫn trong cột API dưới đây tương đối với `/api/ba
 
 ## Các điểm phụ thuộc backend và dịch vụ
 
-- **Đánh giá cá nhân.** `GET /review/fetchProductReviewsByUser/` trả HTTP 500. Mapper `ReviewMapper.xml` kết thúc bằng `ORDER BY create_at DESC,` trong khi cột ngày trên bảng đánh giá là `created_at`. API xóa đánh giá cũng trả HTTP 500 khi PostgreSQL so sánh cột UUID với tham số `String`. Cần sửa truy vấn danh sách và bind `reviewId` dưới dạng UUID.
-- **Sửa thông tin sản phẩm.** `POST /product/updateProduct/{id}` trả HTTP 500. MyBatis nhận một tham số `productId` và đối tượng `product`, còn SQL tham chiếu trực tiếp `name`, `price` và các trường cùng cấp. Cần sửa binding trong `ProductMapper.xml` để lưu được biểu mẫu sửa.
+- **Đánh giá cá nhân.** Lần kiểm thử trước ghi nhận lỗi khi liệt kê và xóa đánh giá. [ReviewMapper.xml](../api/src/main/resources/mapper/ReviewMapper.xml) hiện sắp xếp theo `r.created_at DESC`. Khi kiểm tra lại, thử riêng thao tác xóa vì [ReviewMapper.java](../api/src/main/java/com/quochuy/store/mapper/ReviewMapper.java) vẫn nhận `reviewId` dạng `String`, còn model dùng UUID.
+- **Sửa thông tin sản phẩm.** Lần kiểm thử trước ghi nhận HTTP 500 ở `POST /product/updateProduct/{id}`. MyBatis nhận một tham số `productId` và đối tượng `product`, còn SQL tham chiếu trực tiếp `name`, `price` và các trường cùng cấp. Kiểm tra binding trong `ProductMapper.xml` khi tái hiện.
 - **Đổi ảnh sản phẩm đã tạo.** Controller dùng `GET /product/updateProductImage/{id}` với request body. Fetch của trình duyệt không gửi body với GET. Mapper còn ghi `image_url` trong khi API đọc/tạo sản phẩm dùng `image`. Trang sửa hiển thị ảnh hiện tại. Thay ảnh cần endpoint ghi phù hợp và thống nhất cột đọc/ghi.
 - **Google, Stripe, Supabase và AI.** Google cần redirect URI được đăng ký cho origin React. Stripe cần khóa công khai `VITE_STRIPE_PUBLISHABLE_KEY`, chìa khóa backend tương ứng và `FRONTEND_URL` đúng cho đường dẫn trả về. Tải ảnh và AI/RAG cần cấu hình dịch vụ theo môi trường đang dùng.
 
 ## Kiểm thử
 
-Bản build gồm kiểm tra TypeScript và build Vite. Đã chạy kiểm thử trong Chrome với `npm run preview`, JAR Spring Boot sẵn có và một cơ sở dữ liệu PostgreSQL riêng chứa dữ liệu thử.
+Bản build gồm kiểm tra TypeScript và build Vite. Danh sách sau ghi nhận lần kiểm thử trước trong Chrome với `npm run preview`, JAR Spring Boot và PostgreSQL thử riêng. Với nhánh hiện tại, kiểm tra lại tính năng đã sửa và đối chiếu [các vấn đề đã biết](../../docs/known-issues.md), đặc biệt ca giỏ có cả ACTIVE và LOCKED.
 
 - Đăng nhập mật khẩu, ba cookie, refresh khi access cookie hết hiệu lực và đăng xuất.
 - Danh mục, tìm kiếm, thêm 2 sản phẩm rồi cập nhật lên 4. Số lượng, huy hiệu và tổng tiền khớp sau khi tải lại.
