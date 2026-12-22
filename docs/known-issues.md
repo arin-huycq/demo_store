@@ -16,6 +16,6 @@ Luồng Stripe chưa được kiểm thử end-to-end do thiếu cấu hình Str
 
 Nguyên nhân giỏ ở trạng thái `LOCKED` trong ca này vẫn chưa được xác minh.
 
-## Chat AI cần kiểm tra ranh giới transaction khi gọi LLM
+## Chat AI đã kiểm tra ranh giới transaction với router giả
 
-Công việc tiếp theo là lần theo `AiChatService.generateReply` từ lúc khóa hội thoại, qua lời gọi LLM trong router, tới lúc lưu phản hồi. Xác minh transaction và khóa hàng có còn mở trong lúc chờ LLM hay không. [AiChatService.java](../apps/api/src/main/java/com/quochuy/ai/chat/service/AiChatService.java)
+Ở `5cf98eb`, `AiChatService.generateReply` giữ transaction qua lời gọi model. Sau khi tách transaction trong [BE-01](../specs/chatbot-python/be-01.md), [ca router chậm](../specs/chatbot-python/be-01.md#powershell) đã đạt trên PostgreSQL thử ngày 22/12/2026. Khi M1 còn chờ, Hikari báo 0 connection bận tại thời điểm kiểm tra, M2 commit được và hội thoại khác hoàn tất. Cần kiểm tra lại khi tích hợp gRPC và đo riêng với provider thật.

@@ -21,9 +21,9 @@ public interface MessageMapper {
 	List<Message> findRecentMessages(@Param("conversationId") UUID conversationId,
 									 @Param("limit") int limit);
 	
-	/**
-	 * @return lấy ra 20 tin nhắn gần nhất từ chat*/
-	List<Message> findRecentUserMessages(@Param("conversationId") UUID conversationId,
+	/** USER history, oldest first, ending with the requested question. */
+	List<Message> findUserHistoryThrough(@Param("conversationId") UUID conversationId,
+										 @Param("turnNo") long turnNo,
 										 @Param("limit") int limit);
 	
 	Message findBySenderAndClientMessageId(@Param("senderUserId") UUID senderUserId,

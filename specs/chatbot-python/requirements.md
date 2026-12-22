@@ -2,7 +2,7 @@
 
 **Đã thống nhất kiến trúc ngày 18/12/2026.** Spring Boot giữ nghiệp vụ cửa hàng và nhắn tin. Python sở hữu toàn bộ nghiệp vụ AI. Chat gọi trực tiếp qua gRPC. RabbitMQ chuyển việc nhập tài liệu RAG cho worker Python và chuyển sự kiện kết quả về Spring.
 
-**Trạng thái** — Mới có tài liệu thiết kế. Trên nhánh `store-react`, Java vẫn xử lý AI. Bản này thay thế đề xuất chỉ chuyển GENERAL qua HTTP/JSON. GENERAL là bước tích hợp đầu tiên để kiểm chứng thiết kế.
+**Trạng thái** — Trên `react-spring-python` đã có Protobuf và server giả PY-01. [BE-01](be-01.md) đã tách transaction phía Java và đạt 19/19 ca kiểm thử. Spring vẫn dùng router Java. GENERAL qua gRPC là bước tích hợp sau.
 
 [Danh sách task và thứ tự thực hiện](tasks.md) · [Hợp đồng gRPC và RabbitMQ](../../docs/contracts/chatbot-v1.md) · [Thực hành Python, Ollama và mô hình nhỏ](learning.md)
 
@@ -52,8 +52,8 @@ Spring không đọc bảng AI trực tiếp sau chuyển đổi. Python không 
 
 | Mã nguồn hiện tại | Tác động đến thiết kế |
 | --- | --- |
-| [Listener sau commit](../../apps/api/src/main/java/com/quochuy/ai/chat/listener/MessageCreatedAiListener.java) và [AiChatService](../../apps/api/src/main/java/com/quochuy/ai/chat/service/AiChatService.java#L52) | Listener loại tin AI và hội thoại khác `USER_AI`. Worker có `@Async`, `@Transactional` và gọi [FOR UPDATE](../../apps/api/src/main/resources/mapper/ConversationMapper.xml#L43) trước router. Cần đo thời gian giữ khóa và số connection bị chiếm khi model chậm. |
-| [MessageService](../../apps/api/src/main/java/com/quochuy/chat/message/service/MessageService.java#L39) và [MessageMapper](../../apps/api/src/main/resources/mapper/MessageMapper.xml#L104) | Tin người dùng đã có cơ chế chống gửi trùng. Lịch sử AI chỉ lấy 20 tin loại USER gần nhất. Phải giới hạn theo đúng lượt đang xử lý để tránh đưa câu hỏi tiếp theo vào prompt. |
+| [AiChatService](../../apps/api/src/main/java/com/quochuy/ai/chat/service/AiChatService.java) và [AiReplyTransactions](../../apps/api/src/main/java/com/quochuy/ai/chat/service/AiReplyTransactions.java) | Trước BE-01, listener sau commit gọi worker giữ khóa qua router. Trong ca router giả chậm, M2 đã commit khi M1 còn chờ và Hikari báo 0 connection bận lúc kiểm tra. Cần kiểm tra lại với RPC ở BE-02. |
+| [MessageService](../../apps/api/src/main/java/com/quochuy/chat/message/service/MessageService.java) và [MessageMapper](../../apps/api/src/main/resources/mapper/MessageMapper.xml) | Tin USER mới trong `USER_AI` và yêu cầu AI cùng transaction. Lịch sử lấy tối đa 20 tin USER kết thúc tại tin đích. |
 | [Router](../../apps/api/src/main/java/com/quochuy/ai/chat/service/AiResponseRouter.java#L63) và [Business resolver](../../apps/api/src/main/java/com/quochuy/ai/business/AiBusinessContextResolver.java#L31) | Nhánh BUSINESS hiện trả danh sách dữ kiện rỗng. Tra cứu đơn hàng thật là tính năng mở rộng. Cần fixture có dữ kiện để kiểm thử nhánh này. |
 | [HybridRagRetriever](../../apps/api/src/main/java/com/quochuy/ai/rag/retrieval/HybridRagRetriever.java#L97) và [SQL tìm kiếm](../../apps/api/src/main/resources/mapper/RagChunkMapper.xml#L15) | Đoạn đứng đầu theo vector nhận 0,70 điểm thứ hạng, vượt ngưỡng 0,45 dù độ tương đồng thấp. Đo tỷ lệ GENERAL và kiểm tra cả câu hỏi không liên quan. |
 | [RagImportService](../../apps/api/src/main/java/com/quochuy/ai/rag/importjob/RagImportService.java#L50) và [admin React](../../apps/web/src/admin.tsx#L181) | Java đã nhập tài liệu, tạo embedding từng đoạn rồi trả `documentId`. Chuyển sang job nền làm thay đổi thời điểm UI được phép báo thành công. |
@@ -95,10 +95,10 @@ sequenceDiagram
 5. Python chọn `FAQ → CACHE → BUSINESS → RAG → GENERAL`. FAQ và cache trúng thì dừng trước embedding và LLM. Câu hỏi cần dữ liệu cá nhân mà thiếu quyền hoặc dữ liệu phải trả hướng dẫn an toàn. Không suy đoán đơn hàng. Chỉ dùng cache chung cho câu trả lời công khai, độc lập với phiên và lịch sử.
 6. Câu trả lời lưu một lần và chi phí gọi provider là hai vấn đề riêng. Khi mất kết nối sau khi gửi yêu cầu, model vẫn có thể đã tính phí. Ghi nhận lần gọi có kết quả chưa rõ, tránh tự động gọi thêm model Java.
 
-### Chính sách đề xuất để thử nghiệm
+### Chính sách BE-01 và hướng mở rộng
 
 - Xử lý lần lượt theo thứ tự tin người dùng trong từng hội thoại. Hai hội thoại có thể chạy song song. Tin M2 vẫn lưu được khi M1 đang chờ model. Giữ thứ tự bằng số thứ tự cấp trong transaction ngắn, kèm thời hạn giữ việc và số lần xử lý để loại kết quả cũ.
-- Trạng thái `PENDING → PROCESSING → COMPLETED` hoặc `FAILED`. Nếu worker chết, đối soát lượt hết hạn. Nếu chưa rõ provider đã xử lý hay chưa, đánh dấu cần kiểm tra thay vì lặp vô hạn. Lượt lỗi kết thúc phải cho phép lượt tiếp theo chạy.
+- Trạng thái `PENDING → PROCESSING → COMPLETED` hoặc `FAILED`. Worker tìm lại `PENDING` sau restart. Lease mặc định 120 giây. Lượt quá hạn, lỗi hoặc trả rỗng kết thúc bằng `FAILED` và mã lỗi nội bộ, không tạo tin AI. Bỏ kết quả muộn và cho phép lượt sau chạy. Không tự gọi lại. UI giữ nguyên, thử lại bằng một tin mới.
 - Ban đầu giữ hành vi lịch sử USER hiện tại, tối đa 20 tin tính cả câu đang hỏi. Gửi câu hiện tại riêng đúng một lần. Thử thêm lịch sử hai chiều sau khi có bộ đánh giá và chính sách lọc dữ liệu.
 - Streaming là bước sau unary. Chỉ chuyển các phần tạm qua WebSocket khi UI hỗ trợ. Lưu một tin hoàn chỉnh khi nhận kết quả cuối. Nếu hủy hoặc mất kết nối giữa chừng, không lưu phần dở dang như một câu trả lời thành công.
 
@@ -136,7 +136,6 @@ sequenceDiagram
 
 | Cần chốt trước | Quyết định và cách chọn |
 | --- | --- |
-| BE-01 | Thứ tự từng tin hay gom tin, thời hạn giữ việc, cách UI hiển thị lỗi và cho thử lại. Đề xuất thử tuần tự trên M1/M2 trước. |
 | INT-01 | Cơ chế xác thực service, giới hạn byte/token, deadline và dữ liệu được gửi. Dùng dữ liệu giả cho đến khi kiểm tra quyền và lọc dữ liệu. |
 | DATA-01 | DB hay schema riêng, phiên bản embedding đang dùng, nguồn tệp gốc và thời gian tạm ngưng ghi khi chuyển dữ liệu. |
 | MQ-01 | Kho tệp khi triển khai nhiều máy, hạn giữ tệp, giới hạn nhập, số lần retry và cách theo dõi job cho client cũ. |

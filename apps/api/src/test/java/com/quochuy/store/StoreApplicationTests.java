@@ -9,7 +9,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.ai.reply.enabled=false")
 class StoreApplicationTests {
 	@Autowired
 	private EmbeddingService embeddingService;

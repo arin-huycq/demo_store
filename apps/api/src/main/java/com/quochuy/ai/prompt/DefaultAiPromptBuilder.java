@@ -35,7 +35,7 @@ public class DefaultAiPromptBuilder implements AiPromptBuilder {
                 Nếu BUSINESS_FACTS chưa đủ để kết luận chính xác, hãy nói rõ là chưa đủ dữ liệu.
                 """;
 		
-		String historyText = buildHistoryText(recentMessages);
+		String historyText = previousHistory(recentMessages);
 		String factsText = buildFactsText(context.getFacts());
 		String latestQuestion = safe(context.getLatestQuestion());
 		String questionType = context.getQuestionType() == null
@@ -79,7 +79,7 @@ public class DefaultAiPromptBuilder implements AiPromptBuilder {
                 Nếu DOCUMENT_CONTEXT chưa đủ để kết luận, hãy nói rõ là chưa đủ dữ liệu.
                 """;
 		
-		String historyText = buildHistoryText(recentMessages);
+		String historyText = previousHistory(recentMessages);
 		String latestQuestion = extractLatestUserQuestion(recentMessages);
 		String docsText = buildRagChunksText(rag.getChunks());
 		
@@ -127,6 +127,14 @@ public class DefaultAiPromptBuilder implements AiPromptBuilder {
 		return new GeneralPrompt(systemPrompt, userPrompt);
 	}
 	
+	// BUSINESS and RAG already include the final USER question in a separate prompt section.
+	private String previousHistory(List<Message> messages) {
+		if (messages == null || messages.isEmpty()) {
+			return "";
+		}
+		return buildHistoryText(messages.subList(0, messages.size() - 1));
+	}
+
 	private String buildHistoryText(List<Message> recentMessages) {
 		if (recentMessages == null || recentMessages.isEmpty()) {
 			return "";

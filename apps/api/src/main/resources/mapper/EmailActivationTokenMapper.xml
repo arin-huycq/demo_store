@@ -22,6 +22,7 @@
     </insert>
 
     <select id="findValidByHash" resultType="EmailActivationToken">
+        <![CDATA[
         SELECT token_id AS tokenId,
                user_id AS userId,
                token_hash AS tokenHash,
@@ -33,6 +34,7 @@
           AND used_at IS NULL
           AND expires_at > #{now}
         LIMIT 1
+        ]]>
     </select>
 
     <update id="markUsed">
@@ -43,12 +45,14 @@
     </update>
 
     <select id="markValidUsedByHash" resultType="java.util.UUID">
+        <![CDATA[
         UPDATE public.email_activation_tokens
         SET used_at = #{usedAt}
         WHERE token_hash = #{tokenHash}
           AND used_at IS NULL
           AND expires_at > #{now}
         RETURNING user_id
+        ]]>
     </select>
 
     <update id="revokeUnusedByUserId">

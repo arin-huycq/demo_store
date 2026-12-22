@@ -14,7 +14,7 @@ public interface ConversationMapper {
 	
 	Conversation findById(@Param("conversationId") UUID conversationId);
 
-	Conversation lockById(@Param("conversationId") UUID conversationId);
+	Conversation lockAiById(@Param("conversationId") UUID conversationId);
 
 	int deleteById(@Param("conversationId") UUID conversationId);
 	

@@ -2,6 +2,8 @@
 
 [Đặc tả](requirements.md) · [Lộ trình triển khai](tasks.md)
 
+**Bài thực hành BE-01** · [Tách transaction khi chờ AI](be-01.md) giải thích luồng cũ ở `5cf98eb`, thứ tự M1/M2, trạng thái và phục hồi. [Chạy từng test bằng PowerShell](be-01.md#powershell) để đối chiếu `CountDownLatch` của Java với `asyncio.Event` ở PY-01.
+
 Các bài dưới đây là lựa chọn học thêm. Chúng có thể chạy độc lập với ứng dụng cửa hàng. Dùng dữ liệu tự viết, dữ liệu tổng hợp hoặc tập văn bản được phép sử dụng. Không dùng hội thoại thật, thông tin khách hàng hay tài liệu nội bộ để huấn luyện thử.
 
 ## 1. Từ Java sang Python qua cùng một nghiệp vụ

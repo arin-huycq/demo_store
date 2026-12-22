@@ -2,7 +2,7 @@
 
 [Đặc tả và tiêu chí AC1–AC9](requirements.md) · [Hợp đồng v1](../../docs/contracts/chatbot-v1.md) · [Bài thực hành AI](learning.md)
 
-**Điểm bắt đầu** — Làm BASE-01 để có mẫu so sánh. Bài Python đầu tiên là PY-00. Sau INT-01 bạn đã có một lượt chat đi từ React qua Spring đến Python rồi quay lại giao diện với model giả. Chưa có task nào bên dưới được triển khai trong đợt viết tài liệu này.
+**Tiến độ** — PY-00 đến PY-01 có mã ở `5cf98eb`. [BE-01](be-01.md) đã hoàn thành với 19/19 ca kiểm thử đạt. BE-02 và INT-01 chưa triển khai. Các ca BASE-01 và BASE-02 cần số liệu riêng trước khi kết luận về hiệu năng.
 
 Mỗi dòng là một đơn vị có thể giao riêng. Thứ tự mặc định đi từ trên xuống. Cột cuối mô tả bằng chứng để đánh dấu hoàn thành. Cuối mỗi task ghi lại cách chạy, kết quả, dữ liệu giả hay thật, phần chưa xác minh và một điều bạn giải thích được bằng lời của mình.
 
@@ -27,6 +27,8 @@ Mỗi dòng là một đơn vị có thể giao riêng. Thứ tự mặc định
 **Mốc chạy được** — Gọi Python gRPC bằng client thử, chưa cần khởi động Spring, RabbitMQ hay Gemini. Tự giải thích vì sao một hàm có `async def` vẫn có thể chặn event loop.
 
 ## Giai đoạn 2 · Nối Spring với Python mà không giữ khóa
+
+**BE-01** · [Kết quả và hướng dẫn kiểm chứng](be-01.md#powershell). Ngày 22/12/2026, cả 5 unit test và 14 ca tích hợp PostgreSQL đều đạt. Khi router Java giả giữ M1, M2 vẫn lưu được và chờ đến lượt xử lý.
 
 | Task | Việc cần làm | Kiến thức tích hợp | Tự kiểm tra |
 | --- | --- | --- | --- |

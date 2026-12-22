@@ -8,7 +8,7 @@ Full-stack e-commerce demo using React, Vite, Spring Boot, PostgreSQL, Redis, Ra
 apps/
   web/                # React/Vite frontend
   api/                # Spring Boot API
-  chatbot/            # design and agent instructions only, no Python runtime yet
+  chatbot/            # standalone Python gRPC server with a fake provider
   web-nextjs-backup/  # previous Next.js frontend
 deploy/               # environment templates
 infra/                # Compose, Nginx, and AWS notes
@@ -35,6 +35,8 @@ Use JDK 17, Docker Compose, and a Node.js version that matches `^20.19.0 || >=22
 ### PostgreSQL, Redis, and RabbitMQ
 
 Prepare a development PostgreSQL database with the Store schema and test data. PostgreSQL runs separately from the infrastructure Compose file. Install the `vector` extension if the schema includes the RAG tables. [Database restore notes](docs/database-migration.md)
+
+Before starting the BE-01 API, [inspect the chat schema and create any missing tables](apps/api/docs/chat-schema.md). Apply the [AI reply request migration](apps/api/src/main/resources/db/be01-ai-reply-requests.sql) once to your development copy. The worker starts automatically. See the [isolated test instructions](specs/chatbot-python/be-01.md#powershell).
 
 From the repository root, copy `deploy/infra.example.env` to `deploy/infra.env` on first setup and set local RabbitMQ credentials in `RABBITMQ_STOMP_LOGIN` and `RABBITMQ_STOMP_PASSCODE`. Set `SPRING_DATA_REDIS_PASSWORD` if you want Redis to require authentication. Start both services.
 

@@ -18,6 +18,7 @@
     </resultMap>
 
     <select id="findReusableAnswer" resultMap="AiAnswerCacheResultMap">
+        <![CDATA[
         select
             cache_id,
             assistant_code,
@@ -33,6 +34,7 @@
           and normalized_question = #{normalizedQuestion}
           and (expired_at is null or expired_at > now())
             limit 1
+        ]]>
     </select>
 
     <insert id="insert" parameterType="com.quochuy.ai.cache.model.AiAnswerCache">

@@ -24,9 +24,9 @@ spring:
 
   datasource:
     # Override these when using Supabase or another remote database.
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/store?prepareThreshold=0}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/demo_store_18}
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
-    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:123123}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: ${DB_POOL_MAX_SIZE:5}
@@ -52,7 +52,7 @@ spring:
             # Dummy defaults keep local startup simple; real OAuth login needs env values.
             client-id: ${GOOGLE_CLIENT_ID:dev-google-client-id}
             client-secret: ${GOOGLE_CLIENT_SECRET:dev-google-client-secret}
-            redirect-uri: "${FRONTEND_URL}/api/backend/login/oauth2/code/{registrationId}"
+            redirect-uri: '${FRONTEND_URL}/api/backend/login/oauth2/code/{registrationId}'
             scope:
               - openid
               - email
@@ -62,7 +62,7 @@ spring:
     host: ${RABBITMQ_AMQP_HOST:${RABBITMQ_STOMP_HOST:localhost}}
     port: ${RABBITMQ_AMQP_PORT:5672}
     username: ${RABBITMQ_AMQP_USERNAME:${RABBITMQ_STOMP_LOGIN:store_ws}}
-    password: ${RABBITMQ_AMQP_PASSWORD:${RABBITMQ_STOMP_PASSCODE:store_ws_password}}
+    password: ${RABBITMQ_AMQP_PASSWORD:${RABBITMQ_STOMP_PASSCODE:123456}}
     virtual-host: ${RABBITMQ_VHOST:/}
     listener:
       simple:
@@ -80,7 +80,7 @@ logging:
     com.quochuy.mybatis.interceptor.MyBatisSqlLogInterceptor: DEBUG
     org.springframework.security: INFO
   pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+    console: '%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n'
 
 management:
   endpoint:

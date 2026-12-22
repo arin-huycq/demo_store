@@ -7,11 +7,10 @@ import com.quochuy.chat.message.mapper.MessageMapper;
 import com.quochuy.chat.message.model.Message;
 import com.quochuy.chat.message.event.MessageCreatedEvent;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.log4j.Log4j2;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -24,17 +23,14 @@ import java.util.UUID;
  */
 @Service
 @RequiredArgsConstructor
-@Log4j2
 public class AiMessageCommandService {
 	
 	private final MessageMapper messageMapper;
 	private final ConversationMapper conversationMapper;
 	private final ApplicationEventPublisher eventPublisher;
 	
-	@Transactional
+	@Transactional(propagation = Propagation.MANDATORY)
 	public UUID createAiMessage(UUID conversationId, String content) {
-		log.trace("[ai] tx active in createAiMessage = "
-								   + TransactionSynchronizationManager.isActualTransactionActive());
 		UUID messageId = UUID.randomUUID();
 		
 		Message message = new Message();
@@ -49,9 +45,7 @@ public class AiMessageCommandService {
 		
 		messageMapper.insertMessage(message);
 		conversationMapper.updateLastMessage(conversationId, message.getMessageId());
-		log.debug("[ai] publishing AI MessageCreatedEvent, messageId=" + messageId);
-		// Publish after insert so downstream listeners can load the persisted row.
-		// Bắn event
+		// The realtime and notification listeners run only if the whole transaction commits.
 		eventPublisher.publishEvent(
 				new MessageCreatedEvent(
 						messageId,

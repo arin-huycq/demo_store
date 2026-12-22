@@ -5,19 +5,18 @@ RAG document pipeline used by that reply flow.
 
 ## Runtime Reply Flow
 
-1. A user sends a chat message.
-2. `MessageCreatedAiListener` listens after the message transaction commits.
-3. The listener ignores AI-generated messages and non-AI conversations.
-4. `AiChatService` loads the user message, conversation, and recent history.
-5. `AiResponseRouter` chooses one answer source in this order:
+See the [BE-01 walkthrough, schema and PowerShell tests](../../../specs/chatbot-python/be-01.md).
+
+1. `MessageService` saves a new USER message and a `PENDING` request in one transaction for `USER_AI` only.
+2. `AiReplyWorker` polls PostgreSQL after startup. `AiReplyTransactions.claimNext` claims the earliest outstanding turn per conversation, checks membership and reads up to 20 USER messages ending with the question.
+3. `AiChatService.processNext` calls `AiResponseRouter` after the claim commits. The router checks these sources in order.
    - FAQ rule match
    - reusable answer cache
    - business facts
    - RAG document context
    - general LLM fallback
-6. `AiMessageCommandService` stores the assistant message and publishes the
-   normal chat message event.
-7. `AiChatService` writes AI usage metadata for success or failure.
+4. `AiReplyTransactions.complete` checks the attempt, lease, conversation and sender again. `AiMessageCommandService` stores the assistant message in that transaction. The cache write, success usage and `COMPLETED` transition commit together. Realtime listeners run after commit.
+5. Failed and expired attempts end in `FAILED` without a reply or automatic replay. A separate sweep expires abandoned work. The default lease is 120 seconds.
 
 ## RAG Import Flow
 
@@ -31,7 +30,7 @@ RAG document pipeline used by that reply flow.
 
 ## Package Roles
 
-- `ai.chat`: orchestration from chat event to AI message.
+- `ai.chat` coordinates durable reply requests and assistant messages.
 - `ai.cache`: reusable answer cache for safe, generic questions.
 - `ai.faq`: deterministic FAQ matching before LLM/RAG.
 - `ai.business`: business fact classification and prompt input.
@@ -50,6 +49,8 @@ RAG document pipeline used by that reply flow.
   clear provider boundary.
 - `AiResponseRouter` should remain the only place that decides answer source
   priority. Other services should gather data or execute a chosen path.
-## Luồng xử lý AI hiện tại 
-### 1.Luồng gửi và nhận tin nhắn
+
+## Historical flow before BE-01
+
+The diagram below describes the earlier event-based worker. See the [current sequence](../../../specs/chatbot-python/be-01.md) for the transaction boundaries.
 ![img.png](img.png)

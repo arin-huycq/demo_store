@@ -40,7 +40,8 @@
         WHERE conversation_id = #{conversationId}
     </select>
 
-    <select id="lockById" resultMap="ConversationResultMap">
+    <!-- Serialize short writes for USER_AI, compatible with FK checks on messages. -->
+    <select id="lockAiById" resultMap="ConversationResultMap">
         SELECT conversation_id,
                type,
                assistant_code,
@@ -50,7 +51,8 @@
                updated_at
         FROM conversations
         WHERE conversation_id = #{conversationId}
-        FOR UPDATE
+          AND type = 'USER_AI'
+        FOR NO KEY UPDATE
     </select>
 
     <delete id="deleteById">
@@ -81,6 +83,7 @@
     </select>
 
     <update id="updateLastMessage">
+        <![CDATA[
         UPDATE conversations c
         SET last_message_id = m_new.message_id,
             last_message_at = m_new.created_at,
@@ -109,10 +112,12 @@
                   )
             )
           )
+        ]]>
     </update>
 
     <select id="findConversationSummaries"
             resultType="com.quochuy.chat.conversation.dto.ConversationSummaryResponse">
+        <![CDATA[
         SELECT c.conversation_id,
                u.user_id         AS other_user_id,
                u.username        AS other_user_name,
@@ -145,6 +150,7 @@
             ON m.message_id = c.last_message_id
 --         WHERE c.type = 'DIRECT'
         ORDER BY c.last_message_at DESC, c.conversation_id DESC
+        ]]>
     </select>
 
 </mapper>

@@ -2,7 +2,7 @@
 
 [Đặc tả](../../specs/chatbot-python/requirements.md) · [Task triển khai](../../specs/chatbot-python/tasks.md)
 
-**Trạng thái** — Thiết kế cho phương án 3. Tài liệu này thay thế ví dụ `POST /internal/v1/replies`. Chưa có file Protobuf, server Python hoặc queue AI trong repo. Các tên và giá trị mẫu bên dưới phục vụ thiết kế và kiểm thử.
+**Trạng thái** — [Protobuf unary](../../apps/contracts/proto/chatbot/v1/chatbot.proto) và [server thử PY-01](../../apps/chatbot/README.md#py-01) đã có trong repo. [BE-01](../../specs/chatbot-python/be-01.md) quản lý lượt ở Spring. Chưa tích hợp client gRPC vào luồng chat. Streaming và queue tài liệu là thiết kế cho giai đoạn sau.
 
 ## 1. Bản đồ giao tiếp
 
@@ -19,7 +19,7 @@
 
 ## 2. Quy ước gRPC và Protobuf
 
-Dự kiến đặt hợp đồng tại `contracts/proto/chatbot/v1/` và `contracts/proto/store/v1/` ở gốc repo. Sinh client và server Java/Python từ cùng phiên bản. Ghi lại phiên bản compiler, plugin và runtime khi triển khai. Giữ nguyên số trường khi phát hành, dành riêng số và tên đã xóa, kiểm thử client cũ với server mới. Thay đổi không tương thích đi qua phiên bản mới. Xem [hướng dẫn Protobuf](https://protobuf.dev/best-practices/dos-donts/).
+Hợp đồng chat ở `apps/contracts/proto/chatbot/v1/`. Hợp đồng Store sẽ bổ sung sau. Sinh client và server Java/Python từ cùng phiên bản. Ghi lại phiên bản compiler, plugin và runtime khi triển khai. Giữ nguyên số trường khi phát hành, dành riêng số và tên đã xóa, kiểm thử client cũ với server mới. Thay đổi không tương thích đi qua phiên bản mới. Xem [hướng dẫn Protobuf](https://protobuf.dev/best-practices/dos-donts/).
 
 Mỗi enum dành giá trị 0 cho `UNSPECIFIED`. Từ chối giá trị thiếu khi trường đó bắt buộc. Dùng trường có mặt tùy chọn cho các số đo có thể thiếu. Kiểm tra kích thước, miền giá trị và quyền tại runtime dù client đã có kiểu dữ liệu.
 
@@ -71,7 +71,7 @@ Mỗi enum dành giá trị 0 cho `UNSPECIFIED`. Từ chối giá trị thiếu 
 | Hết hạn hoặc client hủy | `DEADLINE_EXCEEDED` hoặc `CANCELLED` | Đóng lượt, loại kết quả muộn. |
 | Model trả nội dung rỗng hoặc xử lý lỗi | `INTERNAL` | Ghi nguyên nhân nội bộ đã lọc, chỉ trả lỗi an toàn cho bên gọi. |
 
-Lỗi RPC sau khi tin người dùng đã commit không thể thay đổi phản hồi HTTP trước đó. Spring cập nhật trạng thái lượt. Cách hiển thị và thao tác thử lại cần chốt ở BE-01.
+Lỗi RPC sau khi tin người dùng đã commit không thể thay đổi phản hồi HTTP trước đó. Theo BE-01, Spring ghi `FAILED` cùng mã lỗi nội bộ, giữ UI hiện tại và không tự gọi lại. Người dùng thử lại bằng tin mới. Lease mặc định 120 giây độc lập với deadline RPC sẽ cấu hình ở BE-02.
 
 ### 2.3. Streaming và dữ liệu nghiệp vụ
 

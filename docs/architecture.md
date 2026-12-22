@@ -26,13 +26,13 @@ flowchart LR
 | --- | --- |
 | Cart counts | [cart.tsx](../apps/web/src/cart.tsx) reads separate endpoints for the badge and details. Compare the two statements in [CartMapper.xml](../apps/api/src/main/resources/mapper/CartMapper.xml) using the [same test account](known-issues.md). |
 | Checkout | React creates an order and opens checkout. Spring creates the Stripe session. Webhook delivery and verification after the browser redirect are independent checks. See the [local runbook](runbooks/stripe-local.md). |
-| Chat | The browser uses HTTP for messages and SockJS/STOMP for updates. For an eligible AI conversation, a listener runs after the user message commits. Spring routes the request, stores the reply and publishes a message event. See the [AI and RAG flow](../apps/api/docs/ai-domain-summary.md). |
+| Chat | The browser uses HTTP for messages and SockJS/STOMP for updates. Spring saves each new `USER_AI` question and its request together. Workers claim requests in order per conversation, release the connection before routing and save each valid reply in a separate transaction. See [BE-01](../specs/chatbot-python/be-01.md) and the [AI and RAG flow](../apps/api/docs/ai-domain-summary.md). |
 
 ## Target Python chatbot architecture
 
 The [accepted design](../specs/chatbot-python/requirements.md) moves AI routing, FAQ, answer caching, prompts, model calls, RAG retrieval and ingestion to Python in stages. Spring keeps authorization, store data, chat history and realtime delivery. The [internal contract](contracts/chatbot-v1.md) uses gRPC for replies and RabbitMQ for document jobs and result events. The first integration exercises GENERAL with a fake provider.
 
-See the [implementation tasks](../specs/chatbot-python/tasks.md) and [optional Python and model exercises](../specs/chatbot-python/learning.md). [apps/chatbot](../apps/chatbot/AGENTS.md) still contains guidance only. The current local application runs without Python.
+See the [implementation tasks](../specs/chatbot-python/tasks.md) and [optional Python and model exercises](../specs/chatbot-python/learning.md). The [standalone Python server](../apps/chatbot/README.md#py-01) uses a fake provider. Spring still routes answers locally.
 
 ## Deployment context
 

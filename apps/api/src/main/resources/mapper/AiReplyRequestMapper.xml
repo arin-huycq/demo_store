@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.quochuy.ai.chat.mapper.AiReplyRequestMapper">
+    <insert id="enqueue">
+        INSERT INTO ai_reply_requests (user_message_id, conversation_id)
+        VALUES (#{messageId}, #{conversationId})
+        ON CONFLICT (user_message_id) DO NOTHING
+    </insert>
+
+    <!-- SKIP LOCKED alone could skip M1 and start M2. The predecessor check prevents this. -->
+    <select id="claimNext" resultType="com.quochuy.ai.chat.model.AiReplyClaim"
+            affectData="true" flushCache="true" useCache="false">
+        <![CDATA[
+        WITH candidate AS (
+            SELECT r.user_message_id
+            FROM ai_reply_requests r
+            WHERE r.status = 'PENDING'
+              AND NOT EXISTS (
+                  SELECT 1 FROM ai_reply_requests earlier
+                  WHERE earlier.conversation_id = r.conversation_id
+                    AND earlier.turn_no < r.turn_no
+                    AND earlier.status IN ('PENDING', 'PROCESSING')
+              )
+            ORDER BY r.turn_no
+            LIMIT 1
+            FOR UPDATE OF r SKIP LOCKED
+        )
+        UPDATE ai_reply_requests r
+        SET status = 'PROCESSING', attempt = attempt + 1,
+            lease_until = clock_timestamp() + #{leaseSeconds} * INTERVAL '1 second',
+            updated_at = clock_timestamp()
+        FROM candidate
+        WHERE r.user_message_id = candidate.user_message_id
+        RETURNING r.user_message_id, r.conversation_id, r.turn_no, r.attempt
+        ]]>
+    </select>
+
+    <sql id="activeAttempt">
+        <![CDATA[
+        user_message_id = #{claim.userMessageId}
+        AND conversation_id = #{claim.conversationId}
+        AND attempt = #{claim.attempt}
+        AND status = 'PROCESSING'
+        AND lease_until > clock_timestamp()
+        ]]>
+    </sql>
+
+    <select id="lockActive" resultType="java.util.UUID" useCache="false">
+        SELECT user_message_id FROM ai_reply_requests
+        WHERE <include refid="activeAttempt"/>
+        FOR UPDATE
+    </select>
+
+    <!-- Prevent removal or editing between the final eligibility check and commit. -->
+    <select id="lockEligibleQuestion" resultType="string" useCache="false">
+        SELECT m.content
+        FROM messages m JOIN conversation_participants p
+          ON p.conversation_id = m.conversation_id AND p.user_id = m.sender_user_id
+        WHERE m.message_id = #{claim.userMessageId}
+          AND m.conversation_id = #{claim.conversationId}
+          AND m.sender_type = 'USER' AND m.status = 'SENT'
+          AND m.sender_user_id = #{senderId}
+        FOR SHARE OF m, p
+    </select>
+
+    <update id="complete">
+        UPDATE ai_reply_requests
+        SET status = 'COMPLETED', assistant_message_id = #{replyId},
+            lease_until = NULL, updated_at = clock_timestamp()
+        WHERE <include refid="activeAttempt"/>
+    </update>
+
+    <update id="fail">
+        UPDATE ai_reply_requests
+        SET status = 'FAILED', error_code = #{code},
+            lease_until = NULL, updated_at = clock_timestamp()
+        WHERE <include refid="activeAttempt"/>
+    </update>
+
+    <!-- A crashed worker may already have incurred provider charges. Never requeue it. -->
+    <update id="expireLeases">
+        <![CDATA[
+        WITH expired AS (
+            SELECT user_message_id
+            FROM ai_reply_requests
+            WHERE status = 'PROCESSING' AND lease_until <= statement_timestamp()
+            ORDER BY lease_until
+            LIMIT 100
+            FOR UPDATE SKIP LOCKED
+        )
+        UPDATE ai_reply_requests r
+        SET status = 'FAILED', error_code = 'LEASE_EXPIRED',
+            lease_until = NULL, updated_at = clock_timestamp()
+        FROM expired
+        WHERE r.user_message_id = expired.user_message_id
+        ]]>
+    </update>
+</mapper>

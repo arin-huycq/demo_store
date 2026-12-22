@@ -42,12 +42,14 @@
     </insert>
 
     <select id="findActiveBySessionId" resultMap="AuthSessionMap">
+        <![CDATA[
         SELECT *
         FROM public.auth_sessions
         WHERE session_id = #{sessionId}
         AND status = 'ACTIVE'
         AND expires_at > NOW()
         LIMIT 1
+        ]]>
     </select>
 
     <update id="updateLastSeen">
@@ -79,6 +81,7 @@
 
 
     <update id="rotateRefreshToken">
+        <![CDATA[
         UPDATE public.auth_sessions
             SET refresh_token_hash = #{newHash},
             last_seen_at = #{lastSeenAt},
@@ -89,6 +92,7 @@
         AND status = 'ACTIVE'
         AND expires_at > NOW()
         AND refresh_token_hash = #{oldHash}
+        ]]>
     </update>
 
 </mapper>

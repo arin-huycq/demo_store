@@ -1,5 +1,6 @@
 package com.quochuy.chat.message.service;
 
+import com.quochuy.ai.chat.mapper.AiReplyRequestMapper;
 import com.quochuy.chat.conversation.mapper.ConversationMapper;
 import com.quochuy.chat.conversation.mapper.ConversationParticipantMapper;
 import com.quochuy.chat.conversation.service.ConversationService;
@@ -21,11 +22,8 @@ import java.util.UUID;
 /**
  * Xử lý nghiệp vụ gửi và đọc message.
  *
- * Class này chỉ lưu message, update last message, update read state
- * và phát domain event MessageCreatedEvent.
- *
- * Realtime, notification, AI reply không xử lý trực tiếp ở đây.
- * Các phần đó được xử lý bởi listener riêng.
+ * Lưu tin và yêu cầu AI trong cùng transaction. Chỉ phát MessageCreatedEvent
+ * cho tin mới, realtime và notification nhận sự kiện sau commit.
  */
 @Service
 @RequiredArgsConstructor
@@ -34,12 +32,15 @@ public class MessageService {
 	private final ConversationMapper conversationMapper;
 	private final ConversationParticipantMapper conversationParticipantMapper;
 	private final ConversationService conversationService;
+	private final AiReplyRequestMapper aiReplyRequestMapper;
 	private final ApplicationEventPublisher eventPublisher;
 	
 	@Transactional
 	public MessageResponse sendMessage(UUID currentUserId, UUID conversationId,
 									   String clientMessageId, String content) {
 		conversationService.validateParticipant(conversationId, currentUserId);
+		// Serialize AI senders before assigning timestamps and allocating DB turn numbers.
+		boolean aiConversation = conversationMapper.lockAiById(conversationId) != null;
 		Message message = new Message();
 		message.setMessageId(UUID.randomUUID());
 		message.setConversationId(conversationId);
@@ -51,6 +52,9 @@ public class MessageService {
 		message.setCreatedAt(OffsetDateTime.now());
 		Message savedMessage = messageMapper.upsertUserMessage(message);
 		if (savedMessage.isInserted()) {
+			if (aiConversation) {
+				aiReplyRequestMapper.enqueue(savedMessage.getMessageId(), conversationId);
+			}
 			conversationMapper.updateLastMessage(conversationId, savedMessage.getMessageId());
 			conversationParticipantMapper.updateLastReadMessageId(conversationId,currentUserId,
 																  savedMessage.getMessageId());

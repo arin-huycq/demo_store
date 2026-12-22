@@ -37,6 +37,7 @@
     </insert>
 
     <select id="upsertUserMessage" parameterType="com.quochuy.chat.message.model.Message"
+            affectData="true" flushCache="true" useCache="false"
             resultMap="MessageResultMap">
         INSERT INTO messages (message_id,
                               conversation_id,
@@ -101,25 +102,23 @@
         order by created_at asc
     </select>
 
-    <select id="findRecentUserMessages" resultMap="MessageResultMap">
+    <select id="findUserHistoryThrough" resultMap="MessageResultMap">
+        <!-- USER messages from before BE-01 have no request. Keep them before numbered turns. -->
         SELECT *
         FROM (
-                 SELECT
-                     message_id,
-                     conversation_id,
-                     sender_user_id,
-                     client_message_id,
-                     content,
-                     created_at,
-                     status,
-                     sender_type
-                 FROM messages
-                 WHERE conversation_id = #{conversationId}
-                   AND sender_type = 'USER'
-                 ORDER BY created_at DESC
-                     LIMIT #{limit}
-             ) t
-        ORDER BY created_at ASC
+            SELECT m.message_id, m.conversation_id, m.sender_user_id, m.client_message_id,
+                   m.content, m.created_at, m.status, m.sender_type, r.turn_no
+            FROM messages m
+            LEFT JOIN ai_reply_requests r ON r.user_message_id = m.message_id
+            WHERE m.conversation_id = #{conversationId}
+              AND m.sender_type = 'USER'
+              <![CDATA[
+              AND (r.turn_no IS NULL OR r.turn_no <= #{turnNo})
+              ]]>
+            ORDER BY r.turn_no DESC NULLS LAST, m.created_at DESC, m.message_id DESC
+            LIMIT #{limit}
+        ) history
+        ORDER BY turn_no ASC NULLS FIRST, created_at ASC, message_id ASC
     </select>
 
     <select id="findMessagesByConversationId" resultMap="MessageResultMap">

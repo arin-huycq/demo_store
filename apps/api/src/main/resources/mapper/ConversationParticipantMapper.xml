@@ -44,6 +44,7 @@
     </select>
 
     <update id="updateLastReadMessageId">
+        <![CDATA[
         UPDATE conversation_participants
         SET last_read_message_id = #{lastReadMessageId}
         WHERE conversation_id = #{conversationId}
@@ -74,6 +75,7 @@
                   )
             )
           )
+        ]]>
     </update>
     <select id="countParticipant" resultType="java.lang.Integer">
         SELECT COUNT(*)

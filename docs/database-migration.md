@@ -1,5 +1,9 @@
 # Database Migration
 
+For local development on Windows, follow [PostgreSQL 14 to 18 with pgvector](runbooks/postgresql-14-to-18-windows.md). It uses a new database on port 5433 and keeps the original server on port 5432.
+
+## Production migration
+
 The production database was migrated from Supabase PostgreSQL to private Amazon RDS PostgreSQL.
 
 ## Main Lessons
