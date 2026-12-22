@@ -1,6 +1,6 @@
 # Demo Store
 
-Full-stack e-commerce demo using React, Vite, Spring Boot, PostgreSQL, Redis, RabbitMQ, Docker Compose, Nginx, and GitHub Actions.
+Demo Store is an e-commerce application with a React storefront and a Spring Boot API. PostgreSQL stores orders, chat messages and pending AI requests. Redis supports session state. RabbitMQ can relay realtime events. The Python gRPC service runs independently with a fake provider. The application currently routes chat requests in Java.
 
 ## Repository Layout
 
@@ -9,20 +9,23 @@ apps/
   web/                # React/Vite frontend
   api/                # Spring Boot API
   chatbot/            # standalone Python gRPC server with a fake provider
+  contracts/proto/    # shared gRPC schema for Java and Python
   web-nextjs-backup/  # previous Next.js frontend
 deploy/               # environment templates
 infra/                # Compose, Nginx, and AWS notes
 docs/                 # architecture, deployment, database, and known issues
 specs/                # feature requirements and acceptance criteria
 ```
-[]()
+
 ## Documentation
 
-- [Shared working guide for Codex and Claude Code](AGENTS.md)
-- [Start here for task examples and review steps](docs/ai/START-HERE.md)
+- [Contributing, reviewing and verifying changes](CONTRIBUTING.md)
+- [Repository guidance for coding agents](AGENTS.md)
 - [Known issues](docs/known-issues.md)
 - [Stripe local runbook](docs/runbooks/stripe-local.md) and [acceptance criteria](specs/stripe-local/requirements.md)
-- [Architecture](docs/architecture.md) and [proposed chatbot split](specs/chatbot-python/requirements.md)
+- [Architecture](docs/architecture.md), [chatbot requirements](specs/chatbot-python/requirements.md) and [migration diagrams](specs/chatbot-python/architecture-evolution.md)
+- [Chatbot roadmap and acceptance criteria](specs/chatbot-python/tasks.md) · [Reply worker and verification](specs/chatbot-python/be-01.md) · [gRPC contract](docs/contracts/chatbot-v1.md#generate-reply)
+- Architecture decisions for [chat transport](docs/decisions/0001-grpc-chat.md) and [durable reply processing](docs/decisions/0002-ai-reply-queue.md)
 - [Deployment notes for the previous setup](docs/deployment.md)
 - [Database migration](docs/database-migration.md)
 - [Nginx reverse proxy](infra/nginx.md)
@@ -36,7 +39,7 @@ Use JDK 17, Docker Compose, and a Node.js version that matches `^20.19.0 || >=22
 
 Prepare a development PostgreSQL database with the Store schema and test data. PostgreSQL runs separately from the infrastructure Compose file. Install the `vector` extension if the schema includes the RAG tables. [Database restore notes](docs/database-migration.md)
 
-Before starting the BE-01 API, [inspect the chat schema and create any missing tables](apps/api/docs/chat-schema.md). Apply the [AI reply request migration](apps/api/src/main/resources/db/be01-ai-reply-requests.sql) once to your development copy. The worker starts automatically. See the [isolated test instructions](specs/chatbot-python/be-01.md#powershell).
+Before starting the BE-01 API, [inspect the chat schema](apps/api/docs/chat-schema.md) on a development copy. Apply the [AI reply request migration](apps/api/src/main/resources/db/be01-ai-reply-requests.sql) only if the table is missing and its dependencies exist. The worker starts automatically and can process pending requests. See the [isolated test instructions](specs/chatbot-python/be-01.md#powershell).
 
 From the repository root, copy `deploy/infra.example.env` to `deploy/infra.env` on first setup and set local RabbitMQ credentials in `RABBITMQ_STOMP_LOGIN` and `RABBITMQ_STOMP_PASSCODE`. Set `SPRING_DATA_REDIS_PASSWORD` if you want Redis to require authentication. Start both services.
 
@@ -80,6 +83,10 @@ Open `http://localhost:3000`. Vite proxies `/api/backend`, OAuth, and `/ws` to `
 
 Keep credentials in local environment variables or ignored local files. Configure Google OAuth, Stripe, Supabase uploads, and Gemini only for the integrations you need to exercise.
 
+### Standalone Python chatbot
+
+The [local gRPC service](apps/chatbot/README.md#py-01) uses Python 3.12, uv and a fake provider on loopback. The sample client calls Python directly. It can run independently of the store database, Spring and the browser.
+
 ### Build and test
 
 Run each command from its app directory. On macOS or Linux, use `npm` and `./mvnw` in place of `npm.cmd` and `.\mvnw.cmd`.
@@ -89,7 +96,8 @@ Run each command from its app directory. On macOS or Linux, use `npm` and `./mvn
 | `apps/web` | `npm.cmd run check` | TypeScript check |
 | `apps/web` | `npm.cmd run build` | TypeScript check and Vite build into `dist/` |
 | `apps/api` | `.\mvnw.cmd clean package -DskipTests` | Package the API as in the CI workflow |
-| `apps/api` | `.\mvnw.cmd test` | Run the Maven test phase, including the Spring context test |
+| `apps/api` | `.\mvnw.cmd test` | Run the Maven test phase, including the Spring context test. Run [Be01IT](specs/chatbot-python/be-01.md#powershell) separately. |
+| `apps/chatbot` | `uv run --locked pytest -q` | Run the Python suite with fake data |
 
 `apps/web/package.json` has no test script. Use `npm.cmd run preview` after building for browser smoke checks. Stop the Vite dev server first because preview uses the same port.
 

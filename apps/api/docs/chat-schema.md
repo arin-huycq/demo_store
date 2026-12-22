@@ -1,15 +1,16 @@
 # Dựng lại schema chat cho BE-01
 
-[Kiểm kê chỉ đọc](../src/main/resources/db/chat/inspect.sql) · [Bài học transaction](../../../specs/chatbot-python/be-01.md) · [Khôi phục Store từ bản sao lưu](../../../docs/database-migration.md)
+[Kiểm kê chỉ đọc](../src/main/resources/db/chat/inspect.sql) · [Hàng đợi và transaction](../../../specs/chatbot-python/be-01.md) · [Khôi phục Store từ bản sao lưu](../../../docs/database-migration.md)
 
-**Phạm vi.** Đã tra 42 commit trong các ref Git có trên máy và không tìm thấy DDL chat gốc. Các file dưới đây dựng lại cấu trúc từ model, mapper và service Java trên `react-spring-python`. Chưa đối chiếu với catalog của DB thực tế. Ưu tiên schema từ bản sao lưu đáng tin cậy nếu có. Script không phục hồi nội dung cũ, tài khoản, FAQ, tài liệu hay embedding.
+**Phạm vi.** DDL gốc của chat chưa được tìm thấy trong lịch sử đã kiểm tra. Các file dưới đây dựng lại cấu trúc từ model, mapper và service Java trên `react-spring-python`. Chưa đối chiếu với catalog của DB thực tế. Ưu tiên schema từ bản sao lưu đáng tin cậy nếu có. Script không phục hồi nội dung cũ, tài khoản, FAQ, tài liệu hay embedding.
 
 ## 1. Xác định bảng thiếu
 
 Có thể mở các file SQL bằng pgAdmin hoặc dùng `psql`. Từ PowerShell, trỏ `BE01_DEV_DSN` tới **bản sao Store dev**. Ví dụ dưới đây chỉ minh họa tên DB và tài khoản. Không đặt mật khẩu vào file repo.
 
 ```powershell
-Set-Location 'C:\Learn\React\thuchanh\spring-react\demo_store\apps\api'
+# Từ gốc repository demo_store
+Set-Location .\apps\api
 $env:BE01_DEV_DSN = 'host=127.0.0.1 port=5432 dbname=store_dev_copy user=store_dev'
 $db = '.\src\main\resources\db'
 psql -X --dbname $env:BE01_DEV_DSN -v ON_ERROR_STOP=1 -f "$db\chat\inspect.sql"
@@ -23,7 +24,7 @@ Truy vấn chỉ đọc metadata. Kiểm tra tên DB và `search_path` trước.
 | `MISSING_COLUMNS` | So sánh với mapper và DDL, lập thay đổi riêng cho bảng đó. `CREATE TABLE IF NOT EXISTS` bỏ qua bảng đã tồn tại. |
 | `COLUMNS_PRESENT` | Đã thấy tên cột. Đọc thêm kiểu, default và index ở hai kết quả cuối. Kiểm tra `\d public.messages` trong psql nếu cần so sánh khóa ngoại. |
 
-Đối với API, cần `public.users(user_id uuid PRIMARY KEY)` và dữ liệu Store có sẵn. `UserMapper.findById` và `getAdminId` còn dùng `roles` và `user_roles`. Phần kiểm kê người dùng chỉ xét các cột liên quan trực tiếp đến chat. Khi chỉ muốn học BE-01 trên PostgreSQL trống, dùng [bộ test biệt lập](../../../specs/chatbot-python/be-01.md#powershell) có bảng `users` tối thiểu trong schema test riêng.
+Đối với API, cần `public.users(user_id uuid PRIMARY KEY)` và dữ liệu Store có sẵn. `UserMapper.findById` và `getAdminId` còn dùng `roles` và `user_roles`. Phần kiểm kê người dùng chỉ xét các cột liên quan trực tiếp đến chat. Để kiểm tra BE-01 trên PostgreSQL trống, dùng [bộ test biệt lập](../../../specs/chatbot-python/be-01.md#powershell) có bảng `users` tối thiểu trong schema test riêng.
 
 ## 2. Thứ tự tạo bảng
 
@@ -98,7 +99,7 @@ LIMIT 1;
 
 Bảng trống có thể trả 0 dòng. Cả hai câu SQL phải phân tích được mà không báo thiếu bảng, cột, kiểu hay toán tử. Script chỉ tạo cấu trúc. Không có tài liệu nào được tự động nạp.
 
-## 4. Tự kiểm tra bằng JUnit
+## 4. Kiểm chứng schema bằng JUnit
 
 Theo [hướng dẫn PowerShell](../../../specs/chatbot-python/be-01.md#powershell) để khởi động container riêng và lấy `BE01_TEST_PORT`. Sau đó từ `apps/api` chạy từng lệnh.
 

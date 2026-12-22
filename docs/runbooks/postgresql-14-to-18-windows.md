@@ -4,23 +4,31 @@
 | --- | --- | --- |
 | Dịch vụ Windows | `postgresql-x64-14` | `postgresql-x64-18` |
 | Địa chỉ local | `127.0.0.1:5432` | `127.0.0.1:5433` |
-| Database | Bạn chọn trong danh sách | Tạo mới `demo_store_18` |
+| Database | DB nguồn được chọn ở bước 2 | Tạo mới `demo_store_18` |
 
-**Đã thực hiện trên máy dev** — Cài [PostgreSQL 18.7 x64](https://www.enterprisedb.com/download-postgresql-binaries) từ bộ binary EDB vào `C:\Program Files\PostgreSQL\18`, biên dịch [pgvector 1.0.0](https://github.com/pgvector/pgvector/tree/v1.0.0) cho bản này và đăng ký dịch vụ tự khởi động. Dữ liệu mới ở thư mục con `data`. Đã xác nhận cả hai dịch vụ chạy và kết nối tới database mặc định `postgres` trên 5433, thấy PostgreSQL 18.7, UTF8 và extension `vector` 1.0.0 trong schema `public`. Giữ nguyên bản 14, pgAdmin, PATH và cấu hình Spring Boot.
+**Điều kiện áp dụng.** Cả hai instance đã chạy trên các cổng riêng. Môi trường tham chiếu dùng [PostgreSQL 18.7 x64](https://www.enterprisedb.com/download-postgresql-binaries) và [pgvector 1.0.0](https://github.com/pgvector/pgvector/tree/v1.0.0). Điều chỉnh tên dịch vụ, cổng và thư mục cài đặt trước khi dùng ở môi trường khác.
 
-**Bạn tự thực hiện các bước dưới đây.** Chưa sao lưu, restore, tạo DB Store, chạy SQL dự án hoặc chạy test. Đây là cách sao chép **một database dev đáng tin cậy**. Role, mật khẩu, tablespace và quyền của cả cụm cần kế hoạch riêng nếu muốn giữ nguyên như production.
+Quy trình sao chép một database dev từ nguồn đáng tin cậy. Role, mật khẩu, tablespace và quyền của toàn cụm cần kế hoạch riêng nếu phải giữ nguyên như production.
 
 ## 1. Chuẩn bị và kiểm tra đúng hai cổng
 
-Mở PowerShell mới bằng tài khoản Windows đã cài bản 18 trên máy này. Chạy các khối theo thứ tự trong **cùng cửa sổ**. Nếu gặp lỗi, dừng tại bước đó. Không cần chạy với quyền Administrator.
+Mở PowerShell tại gốc repository `demo_store`. Chạy các khối trong cùng phiên và dừng nếu có lỗi. Dùng thông tin đăng nhập riêng cho từng instance. Có thể nhập thông tin PostgreSQL 18 khi được hỏi hoặc dùng tệp PSCredential cục bộ có sẵn.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $bin = 'C:\Program Files\PostgreSQL\18\bin'
 $credFile = "$env:LOCALAPPDATA\DemoStore\PostgreSQL18\postgres.credential.xml"
-$admin18 = Import-Clixml -LiteralPath $credFile
+$admin18 = if (Test-Path -LiteralPath $credFile) {
+    Import-Clixml -LiteralPath $credFile
+} else {
+    Get-Credential -UserName 'postgres' -Message 'PostgreSQL 18 local'
+}
+if (-not $admin18) { throw 'Thiếu thông tin đăng nhập PostgreSQL 18' }
 $targetDb = 'demo_store_18'
-$repo = 'C:\Learn\React\thuchanh\spring-react\demo_store'
+$repo = (Get-Location).Path
+if (-not (Test-Path -LiteralPath '.\apps\api\src\main\resources\db\chat\inspect.sql')) {
+    throw 'Mở PowerShell tại gốc repository demo_store'
+}
 $sqlDir = "$repo\apps\api\src\main\resources\db"
 if ($env:PGHOSTADDR -or $env:PGSERVICE -or $env:PGOPTIONS) {
     throw 'Kiểm tra PGHOSTADDR, PGSERVICE và PGOPTIONS trước khi chọn server local'
@@ -51,7 +59,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Kiểm tra kết nối PostgreSQL 14' }
 
 Kỳ vọng hai dịch vụ `Running`, công cụ 18.7, kết quả SQL lần lượt là 5433/18.7 và 5432/14.x. Nhập **mật khẩu cũ của bản 14** mỗi khi thấy `Password:`. Hàm trên dùng mật khẩu mới riêng cho tiến trình kết nối 5433. Windows bảo vệ [tệp thông tin đăng nhập](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/export-clixml) theo tài khoản và máy. Giữ tệp ngoài Git, không gửi cho người khác.
 
-Muốn thêm bản 18 trong pgAdmin, chọn **Register → Server**, đặt tên mới, nhập host `127.0.0.1`, port `5433`, maintenance database `postgres`, username `postgres`. Để điền mật khẩu, có thể dùng `$admin18.GetNetworkCredential().Password | Set-Clipboard` nếu clipboard riêng tư và không đồng bộ. Dán vào ô mật khẩu rồi chạy `Set-Clipboard -Value ' '` và xóa mục đó trong lịch sử clipboard nếu đang bật. Giữ nguyên kết nối 14.
+Để thêm bản 18 trong pgAdmin, chọn **Register → Server**, đặt tên mới, nhập host `127.0.0.1`, port `5433`, maintenance database `postgres` và username `postgres`. Nhập mật khẩu trực tiếp vào hộp thoại. Giữ nguyên kết nối 14.
 
 ## 2. Chọn nguồn và tạo bản sao lưu
 
@@ -138,7 +146,7 @@ Invoke-StorePg18 'psql' ($psql18 + @('--single-transaction','-f',"$sqlDir\chat\0
 Invoke-StorePg18 'psql' ($psql18 + @('-f',"$sqlDir\chat\inspect.sql"))
 ```
 
-## 5. Chuyển Spring Boot khi bạn đã sẵn sàng
+## 5. Chuyển kết nối Spring Boot và quay lui
 
 Trước lần khởi động đầu, kiểm tra hàng đợi nếu có bảng BE-01. Chỉ cho một bản API xử lý AI để tránh gọi lại model cho cùng tin đã sao chép.
 
@@ -156,7 +164,7 @@ Chỉ bật worker sau khi đã đối chiếu `PENDING` và `PROCESSING` với 
 | Dấu hiệu | Cách kiểm tra |
 | --- | --- |
 | `connection refused` | Kiểm tra `Get-Service postgresql-x64-14,postgresql-x64-18`, địa chỉ và port. Log bản mới ở `C:\Program Files\PostgreSQL\18\data\log`. |
-| `password authentication failed` | Kiểm tra đúng cổng và tài khoản. Bản 14 dùng mật khẩu cũ. Bản 18 dùng credential đã lưu trên đúng tài khoản Windows. |
+| `password authentication failed` | Xác minh cổng, tài khoản và thông tin đăng nhập của từng instance. Nếu dùng tệp PSCredential, kiểm tra máy và tài khoản Windows đã tạo tệp. |
 | `vector.control` trong đường dẫn `PostgreSQL/14` | Cửa sổ SQL vẫn đang nối bản 14. Mở Query Tool trên DB đích, chạy `SELECT current_database(), inet_server_port(), version();`. |
 | `type public.vector does not exist` | Xem `SELECT extversion, extnamespace::regnamespace FROM pg_extension WHERE extname='vector';` trong chính DB đích. Xác minh schema trước khi chạy 03. |
 | `role ... does not exist` hoặc `permission denied` | Xác định role được policy, hàm hoặc ứng dụng tham chiếu. Tạo role và cấp quyền phù hợp trên 18 sau khi xem lại nhu cầu. |

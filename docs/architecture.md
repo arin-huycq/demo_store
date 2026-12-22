@@ -32,7 +32,7 @@ flowchart LR
 
 The [accepted design](../specs/chatbot-python/requirements.md) moves AI routing, FAQ, answer caching, prompts, model calls, RAG retrieval and ingestion to Python in stages. Spring keeps authorization, store data, chat history and realtime delivery. The [internal contract](contracts/chatbot-v1.md) uses gRPC for replies and RabbitMQ for document jobs and result events. The first integration exercises GENERAL with a fake provider.
 
-See the [implementation tasks](../specs/chatbot-python/tasks.md) and [optional Python and model exercises](../specs/chatbot-python/learning.md). The [standalone Python server](../apps/chatbot/README.md#py-01) uses a fake provider. Spring still routes answers locally.
+The [standalone Python server](../apps/chatbot/README.md#py-01) uses a fake provider. Spring still routes answers locally at BE-01. [BE-02](../specs/chatbot-python/tasks.md#be-02) adds the Spring client for GENERAL. INT-01 will exercise the full UI path. See the [migration diagrams](../specs/chatbot-python/architecture-evolution.md) and the decisions on [service communication](decisions/0001-grpc-chat.md) and [durable processing](decisions/0002-ai-reply-queue.md).
 
 ## Deployment context
 

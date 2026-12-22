@@ -1,10 +1,10 @@
-# Chatbot Python · Đặc tả phương án 3
+# Chatbot Python · Yêu cầu và kiến trúc đích
 
-**Đã thống nhất kiến trúc ngày 18/12/2026.** Spring Boot giữ nghiệp vụ cửa hàng và nhắn tin. Python sở hữu toàn bộ nghiệp vụ AI. Chat gọi trực tiếp qua gRPC. RabbitMQ chuyển việc nhập tài liệu RAG cho worker Python và chuyển sự kiện kết quả về Spring.
+**Kiến trúc đích đã thống nhất ngày 18/12/2026.** Spring Boot giữ nghiệp vụ cửa hàng và nhắn tin. Python sẽ tiếp quản toàn bộ nghiệp vụ AI theo từng giai đoạn. Chat dùng gRPC. RabbitMQ sẽ chuyển việc nhập tài liệu RAG cho worker Python và đưa sự kiện kết quả về Spring.
 
-**Trạng thái** — Trên `react-spring-python` đã có Protobuf và server giả PY-01. [BE-01](be-01.md) đã tách transaction phía Java và đạt 19/19 ca kiểm thử. Spring vẫn dùng router Java. GENERAL qua gRPC là bước tích hợp sau.
+**Hiện trạng ở BE-01** · Trên `react-spring-python` đã có Protobuf và server giả PY-01. [BE-01](be-01.md) đã tách transaction phía Java và đạt 19/19 ca kiểm thử. Spring vẫn dùng router Java. [BE-02](tasks.md#be-02) chỉ thêm lựa chọn Python cho GENERAL. Xem [sơ đồ theo từng mốc](architecture-evolution.md).
 
-[Danh sách task và thứ tự thực hiện](tasks.md) · [Hợp đồng gRPC và RabbitMQ](../../docs/contracts/chatbot-v1.md) · [Thực hành Python, Ollama và mô hình nhỏ](learning.md)
+[Danh sách task và thứ tự thực hiện](tasks.md) · [Hợp đồng gRPC và RabbitMQ](../../docs/contracts/chatbot-v1.md) · [Quyết định kiến trúc](../../docs/decisions/0001-grpc-chat.md)
 
 ## 1. Kết quả cần đạt
 
@@ -62,6 +62,8 @@ Các nhận định trên đến từ mã nguồn. Chưa có số đo tải, th�
 
 ## 4. Luồng chat
 
+Sơ đồ mô tả đích tích hợp. Tại BE-01, Spring tự gọi router Java sau khi nhận việc. Trong BE-02, chỉ nhánh GENERAL bật Python mới đi qua RPC. Python chọn nguồn ở chế độ `FULL` sau này.
+
 ```mermaid
 sequenceDiagram
     participant U as React
@@ -89,11 +91,13 @@ sequenceDiagram
 ### Quy tắc bắt buộc
 
 1. Chỉ tạo công việc khi đã kiểm tra thành viên, hội thoại là `USER_AI` và vừa thêm thành công một tin người dùng mới. Chống trùng tại DB theo ID tin người dùng. Tin AI không kích hoạt AI lần nữa.
-2. Lưu yêu cầu bền vững cùng transaction ghi tin. Listener sau commit có thể đánh thức worker. Khi khởi động lại, Spring tìm được lượt còn chờ ngay cả khi mất sự kiện trong bộ nhớ.
+2. Lưu yêu cầu bền vững cùng transaction ghi tin. Ở BE-01, worker quét PostgreSQL theo lịch. Sau khi khởi động lại, Spring tìm được lượt còn chờ ngay cả khi mất sự kiện trong bộ nhớ.
 3. Tách transaction nhận việc và transaction ghi kết quả. Giải phóng connection, khóa và transaction trước khi gọi Python, embedding hoặc LLM. Python áp dụng cùng nguyên tắc khi truy cập AI DB và gọi provider.
 4. Khi kết quả về, kiểm tra ID, lần xử lý còn hiệu lực, hội thoại, quyền và trạng thái. Chỉ worker giành được quyền hoàn tất mới lưu tin, cập nhật hội thoại và phát sự kiện. Nếu ghi thất bại, rollback cả tin lẫn trạng thái hoàn tất. React hợp nhất theo `messageId` khi sự kiện được giao lại.
-5. Python chọn `FAQ → CACHE → BUSINESS → RAG → GENERAL`. FAQ và cache trúng thì dừng trước embedding và LLM. Câu hỏi cần dữ liệu cá nhân mà thiếu quyền hoặc dữ liệu phải trả hướng dẫn an toàn. Không suy đoán đơn hàng. Chỉ dùng cache chung cho câu trả lời công khai, độc lập với phiên và lịch sử.
+5. Khi chuyển sang `FULL`, Python chọn `FAQ → CACHE → BUSINESS → RAG → GENERAL`. Trước đó Spring giữ thứ tự này. FAQ và cache trúng thì dừng trước embedding và LLM. Câu hỏi cần dữ liệu cá nhân mà thiếu quyền hoặc dữ liệu phải trả hướng dẫn an toàn. Không suy đoán đơn hàng. Chỉ dùng cache chung cho câu trả lời công khai, độc lập với phiên và lịch sử.
 6. Câu trả lời lưu một lần và chi phí gọi provider là hai vấn đề riêng. Khi mất kết nối sau khi gửi yêu cầu, model vẫn có thể đã tính phí. Ghi nhận lần gọi có kết quả chưa rõ, tránh tự động gọi thêm model Java.
+
+<a id="be-01-policy"></a>
 
 ### Chính sách BE-01 và hướng mở rộng
 
@@ -136,9 +140,10 @@ sequenceDiagram
 
 | Cần chốt trước | Quyết định và cách chọn |
 | --- | --- |
-| INT-01 | Cơ chế xác thực service, giới hạn byte/token, deadline và dữ liệu được gửi. Dùng dữ liệu giả cho đến khi kiểm tra quyền và lọc dữ liệu. |
+| BE-02 | Đề xuất cấu hình thử local cho deadline, giới hạn đồng thời và hành vi khi hết chỗ. Chọn loại stub và cách truyền context có cấu trúc. Giữ chính sách xử lý lỗi của BE-01. |
+| INT-01 | Chốt cơ chế xác thực service, giới hạn byte/token, deadline tích hợp và dữ liệu được gửi. Dùng dữ liệu giả cho đến khi kiểm tra quyền và lọc dữ liệu. |
 | DATA-01 | DB hay schema riêng, phiên bản embedding đang dùng, nguồn tệp gốc và thời gian tạm ngưng ghi khi chuyển dữ liệu. |
 | MQ-01 | Kho tệp khi triển khai nhiều máy, hạn giữ tệp, giới hạn nhập, số lần retry và cách theo dõi job cho client cũ. |
 | OPS-01 | Ngưỡng p95, tỷ lệ lỗi, chất lượng truy xuất và ngân sách chấp nhận được. Chọn sau khi có số đo gốc. |
 
-Các tên RPC, trường dữ liệu và chính sách thử nghiệm trong hợp đồng là đề xuất kỹ thuật để triển khai từng task. Hướng tách toàn bộ AI, gRPC cho chat và RabbitMQ cho nhập tài liệu đã được chọn.
+Tên RPC unary và trường dữ liệu đã có trong [chatbot.proto](../../apps/contracts/proto/chatbot/v1/chatbot.proto). Phần mở rộng như streaming, RPC nghiệp vụ và message RabbitMQ trong hợp đồng mô tả các task về sau.

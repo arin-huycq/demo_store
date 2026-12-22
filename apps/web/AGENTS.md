@@ -21,4 +21,4 @@
 
 ## Kiểm tra
 
-Khi đổi mã web, chạy hai lệnh web trong [bảng build và test](../../AGENTS.md#build-và-kiểm-thử) từ `apps/web`. Khi đổi UI, ghi route, thao tác và kết quả quan sát. Có thể chạy `npm.cmd run preview` sau khi build, với cổng khác hoặc sau khi dừng phiên dev của mình vì cả hai mặc định dùng cổng 3000. Xem [các script](package.json).
+Đối chiếu [các script](package.json) và [ma trận kiểm chứng](../../CONTRIBUTING.md#verification) từ `apps/web`. Với thay đổi UI, ghi route, thao tác và kết quả quan sát được. Khi dùng `npm.cmd run preview` sau build, chọn cổng khác nếu dev server vẫn đang dùng cổng 3000.

@@ -10,22 +10,27 @@
 - **Phiên và quyền** — Đọc [SecurityConfig](src/main/java/com/quochuy/security/config/SecurityConfig.java), `security/filters/`, `security/session/` và controller liên quan. Khi đổi quyền, kiểm tra cả ca được phép và bị từ chối.
 - **Hợp đồng** — Trước khi đổi endpoint, trường JSON hay mã lỗi, đối chiếu [web](../web/AGENTS.md) và các nơi tiêu thụ. Với sự kiện, kiểm tra cả nơi phát, nơi nhận và thời điểm commit.
 
-## Hội thoại và AI hiện tại
+## Hội thoại và xử lý nền
 
-Xem [tổng quan AI và RAG](docs/ai-domain-summary.md). Phân biệt tin nhắn trong `chat/`, phát realtime trong `websocket/`, thông báo trong `notification/` và xử lý AI trong `ai/`.
+Đối chiếu [luồng AI và RAG](docs/ai-domain-summary.md), [schema chat](docs/chat-schema.md) và [quyết định về hàng đợi](../../docs/decisions/0002-ai-reply-queue.md) khi sửa đường ghi tin hoặc xử lý nền.
 
-1. `ai/chat/listener/MessageCreatedAiListener.java` nhận sự kiện sau commit. Kiểm tra loại hội thoại `USER_AI` và nguồn tin để tránh phản hồi lặp.
-2. [AiChatService.generateReply](src/main/java/com/quochuy/ai/chat/service/AiChatService.java) có `@Async`, `@Transactional` và gọi `lockById` trước router. [ConversationMapper.xml](src/main/resources/mapper/ConversationMapper.xml) dùng `FOR UPDATE`. Cần đo thời gian giữ khóa khi chờ LLM. Router chọn FAQ, cache, dữ liệu nghiệp vụ, RAG hoặc GENERAL.
-3. `ai/chat/service/AiMessageCommandService.java` ghi tin AI và phát sự kiện. Đối chiếu cả dữ liệu usage khi đổi nhà cung cấp.
+1. **Ghi câu hỏi.** [MessageService.sendMessage](src/main/java/com/quochuy/chat/message/service/MessageService.java) khóa ngắn hội thoại AI rồi lưu tin USER mới và `enqueue` vào `ai_reply_requests` trong cùng transaction. Tin AI và chat người với người không tạo lượt. Sự kiện sau commit phục vụ realtime và thông báo.
+2. **Nhận việc.** [AiReplyWorker.start](src/main/java/com/quochuy/ai/chat/service/AiReplyWorker.java) đăng ký lịch poll và quét hết hạn. [AiChatService.processNext](src/main/java/com/quochuy/ai/chat/service/AiChatService.java) gọi [AiReplyTransactions.claimNext](src/main/java/com/quochuy/ai/chat/service/AiReplyTransactions.java). [SQL nhận việc](src/main/resources/mapper/AiReplyRequestMapper.xml) kết hợp `NOT EXISTS` theo hội thoại và `FOR UPDATE SKIP LOCKED`. [SQL lịch sử](src/main/resources/mapper/MessageMapper.xml) lấy tối đa 20 tin USER đến hết câu hỏi.
+3. **Gọi AI.** Sau khi transaction nhận việc kết thúc, [AiResponseRouter.route](src/main/java/com/quochuy/ai/chat/service/AiResponseRouter.java) xét FAQ → CACHE → BUSINESS → RAG → GENERAL. Giữ thời gian chờ model hoặc RPC ngoài transaction, không giữ connection hay row lock.
+4. **Ghi kết quả.** `AiReplyTransactions.complete` kiểm tra lại quyền, tin và lượt còn hiệu lực trước khi lưu qua [AiMessageCommandService](src/main/java/com/quochuy/ai/chat/service/AiMessageCommandService.java). Từ chối kết quả muộn hoặc trùng. Lỗi, trả rỗng hoặc hết lease dẫn tới `FAILED` theo [chính sách BE-01](../../specs/chatbot-python/requirements.md#be-01-policy).
 
-## Nếu triển khai đề xuất Python sau khi chốt phạm vi
+Cấu hình worker và quy trình xác minh nằm ở [BE-01](../../specs/chatbot-python/be-01.md). Giữ độc lập thời hạn giữ lượt, timeout của provider và deadline của RPC.
 
-- Đọc [đặc tả](../../specs/chatbot-python/requirements.md) và [hợp đồng](../../docs/contracts/chatbot-v1.md). Xem `ai/general/GeneralAnswerGenerator.java` là điểm tích hợp dự kiến. Xác định cách truyền ID tin người dùng tới adapter vì interface hiện chỉ nhận `GeneralPrompt`.
-- Spring kiểm tra quyền và chọn dữ liệu được gửi. Tách lúc đọc và lúc ghi thành các transaction ngắn. Trong thời gian chờ Python, giải phóng transaction và khóa hàng. Xác minh bằng test có độ trễ, kể cả trường hợp hai tin đến liên tiếp.
-- Khi ghi, kiểm tra lại hội thoại và xử lý trường hợp kết quả đến trễ hoặc trùng theo quyết định trong spec. Xác minh số bản ghi và sự kiện sau commit.
+## Giao tiếp với chatbot
 
-## Kiểm tra
+- Đọc [hướng dẫn Python](../chatbot/AGENTS.md), [hợp đồng v1](../../docs/contracts/chatbot-v1.md) và [schema dùng chung](../contracts/proto/chatbot/v1/chatbot.proto). Xác định chế độ định tuyến và nguồn dữ liệu theo ticket.
+- [pom.xml](pom.xml) đã cấu hình `protobuf-maven-plugin` đọc `../contracts/proto`, sinh message và stub Java. Kiểm tra transport gRPC và cách quản lý channel khi làm client. Giữ duy nhất một nguồn `.proto`.
+- Lần theo [AiReplyWork](src/main/java/com/quochuy/ai/chat/model/AiReplyWork.java) và [AiReplyClaim](src/main/java/com/quochuy/ai/chat/model/AiReplyClaim.java) đến router. [GeneralAnswerGenerator](src/main/java/com/quochuy/ai/general/GeneralAnswerGenerator.java) hiện chỉ nhận [GeneralPrompt](src/main/java/com/quochuy/ai/general/dto/GeneralPrompt.java) gồm hai chuỗi. Xác định nơi truyền ID, attempt và danh sách tin có cấu trúc. Tránh suy ngược dữ liệu từ prompt đã ghép.
 
-Từ `apps/api`, chạy [test Maven](../../AGENTS.md#build-và-kiểm-thử) trên môi trường thử riêng. Đặt cả `GEMINI_API_KEY` và `GEMINI_EMBEDDING_API_KEY` thành giá trị giả trước khi chạy vì [StoreApplicationTests](src/test/java/com/quochuy/store/StoreApplicationTests.java) in cả hai thuộc tính. Test hiện tại chỉ tải Spring context và đọc cấu hình.
+## Kiểm chứng và bàn giao
 
-Chọn thêm ca kiểm tra theo thay đổi. Với SQL, dùng PostgreSQL thử và đối chiếu bản ghi của đúng người dùng. Với client HTTP, dùng server giả và kiểm tra cả response thành công lẫn timeout. Với sự kiện, kiểm tra số lần ghi và phát sau commit.
+Áp dụng [ma trận kiểm chứng](../../CONTRIBUTING.md#verification) theo thiết lập của module.
+
+- [BE-01](../../specs/chatbot-python/be-01.md#powershell) có lệnh riêng cho unit test và [Be01IT](src/test/java/com/quochuy/ai/chat/Be01IT.java) trên PostgreSQL biệt lập. `mvnw.cmd test` mặc định không bao gồm các lớp `*IT`. [Rpc01IT](src/test/java/com/quochuy/chatbot/Rpc01IT.java) kiểm tra dữ liệu Protobuf qua file.
+- [StoreApplicationTests](src/test/java/com/quochuy/store/StoreApplicationTests.java) tắt worker và in hai thuộc tính API key. Dùng `GEMINI_API_KEY` và `GEMINI_EMBEDDING_API_KEY` giả trong môi trường thử biệt lập. Không đính kèm giá trị khóa khi báo cáo.
+- Khi đổi SQL, đối chiếu bản ghi đúng người dùng và transaction. Khi đổi client, kiểm tra thành công, lỗi và timeout với server giả. Tách bằng chứng router giả, RPC giả và chạy xuyên các tiến trình.

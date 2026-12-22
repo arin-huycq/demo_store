@@ -15,7 +15,7 @@
 | Spring → RabbitMQ → Python | `ImportDocument` | Yêu cầu nhập một phiên bản tài liệu, xử lý nền. |
 | Python → RabbitMQ → Spring | `DocumentImported` hoặc `DocumentImportFailed` | Kết quả cuối để Spring cập nhật trạng thái admin. |
 
-**Ranh giới v1.** Python tự xây dựng prompt từ câu hỏi và ngữ cảnh đã lọc. Vector, từng đoạn tài liệu và lời gọi embedding nằm trong Python. Spring không phải gọi nhiều RPC để dựng một câu trả lời RAG.
+**Phạm vi [BE-02](../../specs/chatbot-python/tasks.md#be-02).** Chỉ gọi `GenerateReply` sau khi Java chọn GENERAL. Java vẫn có thể chạy truy xuất RAG và gọi embedding trước khi đi đến GENERAL. Việc chuyển prompt RAG, vector, từng đoạn tài liệu và embedding sang Python thuộc kiến trúc đích.
 
 ## 2. Quy ước gRPC và Protobuf
 
@@ -23,9 +23,15 @@ Hợp đồng chat ở `apps/contracts/proto/chatbot/v1/`. Hợp đồng Store s
 
 Mỗi enum dành giá trị 0 cho `UNSPECIFIED`. Từ chối giá trị thiếu khi trường đó bắt buộc. Dùng trường có mặt tùy chọn cho các số đo có thể thiếu. Kiểm tra kích thước, miền giá trị và quyền tại runtime dù client đã có kiểu dữ liệu.
 
+<a id="generate-reply"></a>
+
 ### 2.1. GenerateReply
 
-| Trường yêu cầu | Kiểu dự kiến | Quy tắc |
+[Schema unary](../../apps/contracts/proto/chatbot/v1/chatbot.proto) quy định kiểu và số trường. [Mapper PY-01](../../apps/chatbot/src/demo_store_chatbot/rpc/mapping.py) kiểm tra dữ liệu đầu vào. Mỗi ID lịch sử phải là UUID khác nhau và khác `request_id`. Hai tin khác ID vẫn có thể trùng nội dung.
+
+**Môi trường thử local.** [Server PY-01](../../apps/chatbot/src/demo_store_chatbot/rpc/server.py) nghe trên `127.0.0.1`, mặc định `50051` khi chạy [main.py](../../apps/chatbot/src/demo_store_chatbot/main.py). Gửi đúng một metadata `x-demo-service` với giá trị `store-api` như [client mẫu](../../apps/chatbot/examples/py01_client.py). Interceptor trả `UNAUTHENTICATED` nếu thiếu và `PERMISSION_DENIED` nếu sai hoặc lặp. Đây là quy ước mô phỏng trên loopback, chỉ dùng với dữ liệu giả. Xác thực giữa các service còn phải chốt cho INT-01.
+
+| Trường yêu cầu | Kiểu Protobuf | Quy tắc |
 | --- | --- | --- |
 | `request_id` | string UUID | Bằng ID tin người dùng đã lưu. Giữ nguyên khi thử lại cùng lượt. |
 | `attempt` | uint32 | Số lần xử lý, bắt đầu từ 1. Spring tăng khi cấp lượt mới. |
@@ -35,7 +41,7 @@ Mỗi enum dành giá trị 0 cho `UNSPECIFIED`. Từ chối giá trị thiếu 
 | `history` | danh sách Message | Xếp từ cũ đến mới. Mỗi phần tử gồm `message_id`, `role` và `content`. Đợt đầu chỉ gửi tối đa 19 tin USER trước tin đích. Không lặp lại `question` hoặc đưa tin mới hơn vào lịch sử. |
 | `routing_mode` | enum | `GENERAL_ONLY` cho đợt đầu đã được router Java chọn, `FULL` khi Python sở hữu router. Chỉ Spring đặt theo cấu hình triển khai. |
 
-| Trường kết quả | Kiểu dự kiến | Quy tắc |
+| Trường kết quả | Kiểu Protobuf | Quy tắc |
 | --- | --- | --- |
 | `request_id`, `attempt` | như yêu cầu | Phải khớp lượt đang xử lý. Spring loại kết quả trễ hoặc sai ID. |
 | `content` | string | Có nội dung sau khi loại khoảng trắng, nằm trong giới hạn đã thống nhất. |
@@ -60,18 +66,20 @@ Mỗi enum dành giá trị 0 cho `UNSPECIFIED`. Từ chối giá trị thiếu 
 
 - Chỉ mở cổng gRPC trong mạng nội bộ. Xác thực danh tính service ở cả hai chiều. Đề xuất mTLS giữa các máy. Dùng danh tính giả trong test. Không chuyển cookie, JWT trình duyệt hoặc API key nhà cung cấp trong request nghiệp vụ.
 - Đặt deadline rõ ràng trên client. Python dành thời gian trả kết quả và truyền ngân sách còn lại cho provider hoặc RPC phụ. Hủy tác vụ hạ nguồn khi có thể. Spring dùng lại channel và giới hạn số lượt đồng thời. Xem [deadline của gRPC](https://grpc.io/docs/guides/deadlines/).
-- Đề xuất đợt thử đầu không tự động lặp lời gọi có thể tính phí. Nếu bật retry, chỉ Spring điều phối số lần thử logic, kiểm tra cấu hình SDK để tránh lặp nhiều tầng. Đối chiếu ID trước khi cấp lượt mới. Một deadline hết hạn chưa cho biết provider đã tính phí hay chưa.
+- BE-02 không tự gọi lại hoặc gọi thêm model Java cho cùng lượt khi RPC lỗi. Chuyển cờ sang Java áp dụng cho lượt mới. Một deadline hết hạn chưa cho biết provider đã tính phí hay chưa.
 
 | Tình huống | [Status gRPC](https://grpc.io/docs/guides/status-codes/) | Hành vi |
 | --- | --- | --- |
 | Thiếu ID, sai cấu trúc, câu rỗng | `INVALID_ARGUMENT` | Sửa dữ liệu đầu vào, không gọi model. |
 | Thiếu danh tính hoặc thiếu quyền | `UNAUTHENTICATED` hoặc `PERMISSION_DENIED` | Dừng xử lý và ghi mã lỗi đã lọc. |
-| Vượt quota hoặc giới hạn tải | `RESOURCE_EXHAUSTED` | Giảm tải, báo bận, không lặp tức thì. |
-| Mất kết nối hoặc provider tạm ngưng | `UNAVAILABLE` | Đối soát trạng thái trước khi thử lại. |
+| Vượt quota hoặc giới hạn tải | `RESOURCE_EXHAUSTED` | Ghi mã lỗi nội bộ và kết thúc lượt. |
+| Mất kết nối hoặc provider tạm ngưng | `UNAVAILABLE` | Ghi nhận lỗi, không tự phát lại yêu cầu. |
 | Hết hạn hoặc client hủy | `DEADLINE_EXCEEDED` hoặc `CANCELLED` | Đóng lượt, loại kết quả muộn. |
 | Model trả nội dung rỗng hoặc xử lý lỗi | `INTERNAL` | Ghi nguyên nhân nội bộ đã lọc, chỉ trả lỗi an toàn cho bên gọi. |
 
-Lỗi RPC sau khi tin người dùng đã commit không thể thay đổi phản hồi HTTP trước đó. Theo BE-01, Spring ghi `FAILED` cùng mã lỗi nội bộ, giữ UI hiện tại và không tự gọi lại. Người dùng thử lại bằng tin mới. Lease mặc định 120 giây độc lập với deadline RPC sẽ cấu hình ở BE-02.
+Lỗi RPC sau khi tin người dùng đã commit không thể thay đổi phản hồi HTTP trước đó. Theo BE-01, Spring chỉ ghi `FAILED` cùng mã lỗi nội bộ nếu lượt còn hiệu lực. Không ghi đè lượt khác. Giữ UI hiện tại, người dùng thử lại bằng tin mới.
+
+**Ba mốc thời gian.** Lease mặc định 120 giây bảo vệ quyền ghi của worker. Deadline RPC do client BE-02 đặt cho từng lời gọi. [Controller PY-01](../../apps/chatbot/src/demo_store_chatbot/rpc/chatbot_controller.py) dành tối đa 10 giây cho xử lý GENERAL và chừa 50 ms cho phản hồi nếu có deadline. Hai giá trị trong Python là thiết lập thử local.
 
 ### 2.3. Streaming và dữ liệu nghiệp vụ
 
