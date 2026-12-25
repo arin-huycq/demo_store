@@ -30,9 +30,15 @@ flowchart LR
 
 ## Target Python chatbot architecture
 
-The [accepted design](../specs/chatbot-python/requirements.md) moves AI routing, FAQ, answer caching, prompts, model calls, RAG retrieval and ingestion to Python in stages. Spring keeps authorization, store data, chat history and realtime delivery. The [internal contract](contracts/chatbot-v1.md) uses gRPC for replies and RabbitMQ for document jobs and result events. The first integration exercises GENERAL with a fake provider.
+Spring currently runs the Java router after the BE-01 claim transaction commits. The [standalone Python server](../apps/chatbot/README.md#py-01) accepts `FULL` with a separate `chatbot_db` and an in-process Ollama API mock by default.
 
-The [standalone Python server](../apps/chatbot/README.md#py-01) uses a fake provider. Spring still routes answers locally at BE-01. [BE-02](../specs/chatbot-python/tasks.md#be-02) adds the Spring client for GENERAL. INT-01 will exercise the full UI path. See the [migration diagrams](../specs/chatbot-python/architecture-evolution.md) and the decisions on [service communication](decisions/0001-grpc-chat.md) and [durable processing](decisions/0002-ai-reply-queue.md).
+The [three milestones](../specs/chatbot-python/tasks.md) implement the [direct FULL decision](decisions/0001-grpc-chat.md).
+
+1. Build and test the [Python AI service](../specs/chatbot-python/moc-1-python-ai.md) independently for FAQ, CACHE, BUSINESS, RAG and GENERAL. Reuse its [test cases and measurements](../specs/chatbot-python/moc-1-python-ai.md#kiem-thu) when integrating Spring.
+2. For each turn assigned to Python, `AiChatService` calls [GenerateReply with FULL](contracts/chatbot-v1.md#generate-reply) after the claim commits. The call bypasses the Java AI router. Python selects the source, builds prompts and calls providers as needed. Spring keeps authorization, store data, chat history, [durable processing](decisions/0002-ai-reply-queue.md) and realtime delivery. Verify the chat page, widget, reload and failure cases.
+3. Transfer AI data and document ingestion to Python. Verify deployment, performance and rollback before removing the old Java AI path. Keep one active router per turn and never replay a failed Python request through Java.
+
+See the [request flow and ownership table](../specs/chatbot-python/architecture-evolution.md#full). Milestone 2 also adds a reverse RPC to Spring for authorized order data. Streaming and [RabbitMQ jobs for large documents](contracts/chatbot-v1.md#document-jobs) are separate extensions.
 
 ## Deployment context
 

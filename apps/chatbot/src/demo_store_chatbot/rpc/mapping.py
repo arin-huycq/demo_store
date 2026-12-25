@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from ..general.models import GeneralReply, GeneralRequest
+from ..chat.models import ChatMessage, ChatReply, ChatRequest
 from ..generated.chatbot.v1 import chatbot_pb2 as messages
 
 
@@ -14,17 +14,17 @@ def _parse_id(value: str, field: str) -> UUID:
     return parsed
 
 
-def to_general_request(incoming_message: messages.GenerateReplyRequest) -> GeneralRequest:
+def to_chat_request(incoming_message: messages.GenerateReplyRequest) -> ChatRequest:
     current_id = _parse_id(incoming_message.request_id, "request_id")
-    _parse_id(incoming_message.conversation_id, "conversation_id")
+    conversation_id = _parse_id(incoming_message.conversation_id, "conversation_id")
     if incoming_message.attempt < 1:
         raise ValueError("attempt must be positive")
     if not incoming_message.assistant_code.strip():
         raise ValueError("assistant_code is required")
     if not incoming_message.question.strip():
         raise ValueError("question is required")
-    if incoming_message.routing_mode != messages.GENERAL_ONLY:
-        raise ValueError("Only GENERAL_ONLY is supported")
+    if incoming_message.routing_mode != messages.FULL:
+        raise ValueError("Only FULL is supported")
     if len(incoming_message.history) > 19:
         raise ValueError("history accepts at most 19 messages")
 
@@ -38,41 +38,37 @@ def to_general_request(incoming_message: messages.GenerateReplyRequest) -> Gener
         if message.role != messages.USER or not message.content.strip():
             raise ValueError("history requires non-empty USER messages")
         seen.add(message_id)
-        history.append(message.content)
+        history.append(ChatMessage(message_id, "USER", message.content.strip()))
 
-    return GeneralRequest(
-        question=incoming_message.question,
-        assistant_code=incoming_message.assistant_code,
-        history=tuple(history),
+    return ChatRequest(
+        current_id,
+        incoming_message.attempt,
+        conversation_id,
+        incoming_message.assistant_code.strip(),
+        incoming_message.question.strip(),
+        tuple(history),
     )
 
 
 def to_response(
-    incoming_message: messages.GenerateReplyRequest,
-    reply: GeneralReply,
-    *,
-    latency_ms: int,
-    generation_ms: int,
+    request: ChatRequest, reply: ChatReply, *, latency_ms: int
 ) -> messages.GenerateReplyResponse:
-    usage = messages.ModelUsage(
-        operation=messages.GENERATION,
-        provider=reply.provider,
-        model=reply.model,
-        latency_ms=generation_ms,
-    )
-    # RPC-01: số 0 có nghĩa khác với trường vắng mặt.
-    if reply.prompt_tokens is not None:
-        usage.prompt_tokens = reply.prompt_tokens
-    if reply.completion_tokens is not None:
-        usage.completion_tokens = reply.completion_tokens
-    if reply.total_tokens is not None:
-        usage.total_tokens = reply.total_tokens
-
-    return messages.GenerateReplyResponse(
-        request_id=incoming_message.request_id,
-        attempt=incoming_message.attempt,
+    response = messages.GenerateReplyResponse(
+        request_id=str(request.request_id),
+        attempt=request.attempt,
         content=reply.content,
-        source=messages.GENERAL,
+        source=messages.AnswerSource.Value(reply.source.value),
         latency_ms=latency_ms,
-        usage=[usage],
     )
+    for item in reply.usage:
+        usage = response.usage.add(
+            operation=messages.ModelOperation.Value(item.operation),
+            provider=item.provider,
+            model=item.model,
+            latency_ms=item.latency_ms,
+        )
+        for field in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            value = getattr(item, field)
+            if value is not None:
+                setattr(usage, field, value)
+    return response

@@ -23,8 +23,8 @@ specs/                # feature requirements and acceptance criteria
 - [Repository guidance for coding agents](AGENTS.md)
 - [Known issues](docs/known-issues.md)
 - [Stripe local runbook](docs/runbooks/stripe-local.md) and [acceptance criteria](specs/stripe-local/requirements.md)
-- [Architecture](docs/architecture.md), [chatbot requirements](specs/chatbot-python/requirements.md) and [migration diagrams](specs/chatbot-python/architecture-evolution.md)
-- [Chatbot roadmap and acceptance criteria](specs/chatbot-python/tasks.md) · [Reply worker and verification](specs/chatbot-python/be-01.md) · [gRPC contract](docs/contracts/chatbot-v1.md#generate-reply)
+- [Architecture](docs/architecture.md), [chatbot requirements](specs/chatbot-python/requirements.md) and [current and planned chat flows](specs/chatbot-python/architecture-evolution.md)
+- [Three-milestone chatbot roadmap](specs/chatbot-python/tasks.md) · [Milestone 1 Python AI design](specs/chatbot-python/moc-1-python-ai.md) · [Acceptance criteria](specs/chatbot-python/requirements.md#acceptance) · [Reply worker and verification](specs/chatbot-python/be-01.md) · [gRPC contract](docs/contracts/chatbot-v1.md#generate-reply)
 - Architecture decisions for [chat transport](docs/decisions/0001-grpc-chat.md) and [durable reply processing](docs/decisions/0002-ai-reply-queue.md)
 - [Deployment notes for the previous setup](docs/deployment.md)
 - [Database migration](docs/database-migration.md)
@@ -85,7 +85,7 @@ Keep credentials in local environment variables or ignored local files. Configur
 
 ### Standalone Python chatbot
 
-The [local gRPC service](apps/chatbot/README.md#py-01) uses Python 3.12, uv and a fake provider on loopback. The sample client calls Python directly. It can run independently of the store database, Spring and the browser.
+The [local gRPC service](apps/chatbot/README.md#py-01) uses Python 3.12, uv and a fake provider on loopback. The sample client calls `GenerateReply(FULL)` with synthetic paint store data. See the [isolated PostgreSQL and pgvector tests](apps/chatbot/README.md). Spring integration is [milestone 2](specs/chatbot-python/tasks.md#moc-2).
 
 ### Build and test
 

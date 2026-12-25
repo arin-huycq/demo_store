@@ -3,8 +3,15 @@ name = "demo-store-chatbot"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.14,<2",
+    "google-genai>=1.40,<3",
     "grpcio>=1.86.1",
+    "httpx>=0.28,<1",
+    "pgvector>=0.3,<1",
     "protobuf>=7.37.1",
+    "psycopg[binary]>=3.2,<4",
+    "pydantic-settings>=2.7,<3",
+    "sqlalchemy[asyncio]>=2.0,<2.2",
 ]
 
 [build-system]

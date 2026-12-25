@@ -2,7 +2,7 @@ import asyncio
 import inspect
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
-from unittest.mock import create_autospec
+from unittest.mock import AsyncMock, create_autospec
 from uuid import uuid4
 
 import grpc  # pyright: ignore[reportMissingModuleSource]
@@ -10,7 +10,8 @@ import pytest  # pyright: ignore[reportMissingImports]
 from demo_store_chatbot.general.fake_provider import FailingProvider, FakeProvider
 from demo_store_chatbot.general.models import GeneralReply, GeneralRequest
 from demo_store_chatbot.general.provider import LlmProvider
-from demo_store_chatbot.general.service import GeneralAnswerService
+from demo_store_chatbot.chat.service import ChatService
+from demo_store_chatbot.config import Settings
 from demo_store_chatbot.generated.chatbot.v1 import chatbot_pb2 as pb
 from demo_store_chatbot.generated.chatbot.v1 import chatbot_pb2_grpc as rpc
 from demo_store_chatbot.rpc import chatbot_controller
@@ -29,7 +30,7 @@ def make_request(**changes) -> pb.GenerateReplyRequest:
         conversation_id=str(uuid4()),
         assistant_code="general",
         question=QUESTION,
-        routing_mode=pb.GENERAL_ONLY,
+        routing_mode=pb.FULL,
     )
     fields.update(changes)
     return pb.GenerateReplyRequest(**fields)
@@ -44,13 +45,24 @@ def message(
     return pb.Message(message_id=message_id, role=role, content=content)
 
 
+def service_for(provider):
+    # Không nạp tài liệu trong test transport. Vẫn chạy qua router FULL.
+    store = AsyncMock()
+    store.faqs.return_value = []
+    store.has_documents.return_value = False
+    provider.name = "test-double"
+    provider.chat_model = "demo-model"
+    provider.embedding_model = "fixture"
+    return ChatService(store, provider, Settings(provider="ollama_mock"))
+
+
 @asynccontextmanager
 async def client(provider: LlmProvider) -> AsyncIterator[rpc.ChatbotServiceStub]:
     """Mở server gRPC local và channel của client trong cùng tiến trình test."""
     # Server dùng chính object provider mà test truyền vào. Vì vậy test và
     # provider có thể cùng đọc và bật các Event mà không gửi chúng qua gRPC.
     async with (
-        running_server(GeneralAnswerService(provider)) as address,
+        running_server(service_for(provider)) as address,
         grpc.aio.insecure_channel(address) as channel,
     ):
         # async with grpc.aio.insecure_channel(address) as channel:
@@ -115,7 +127,7 @@ def test_history_order_and_explicit_zero_tokens() -> None:
         pytest.param({"assistant_code": " "}, id="assistant"),
         pytest.param({"question": " \t\n"}, id="question"),
         pytest.param({"routing_mode": pb.ROUTING_MODE_UNSPECIFIED}, id="no-mode"),
-        pytest.param({"routing_mode": pb.FULL}, id="full"),
+        pytest.param({"routing_mode": pb.GENERAL_ONLY}, id="unsupported-mode"),
         pytest.param({"history": [message(" ")]}, id="empty-history-content"),
         pytest.param({"history": [message("A")] * 2}, id="duplicate-id"),
         pytest.param({"history": [message("A") for _ in range(20)]}, id="too-many"),
@@ -157,6 +169,7 @@ def test_invalid_request_skips_provider(changes: dict) -> None:
     [
         ((), grpc.StatusCode.UNAUTHENTICATED),
         ((("x-demo-service", "other"),), grpc.StatusCode.PERMISSION_DENIED),
+        (CALLER * 2, grpc.StatusCode.PERMISSION_DENIED),
     ],
 )
 def test_interceptor_rejects_caller_before_service(metadata, status) -> None:
@@ -415,7 +428,7 @@ def test_graceful_shutdown_finishes_active_rpc() -> None:
         # Giữ channel mở đến khi server đã dừng và client đọc xong kết quả.
         async with asyncio.timeout(5), AsyncExitStack() as connections:
             async with running_server(
-                GeneralAnswerService(provider), grace=2
+                service_for(provider), grace=2
             ) as address:
                 channel = await connections.enter_async_context(
                     grpc.aio.insecure_channel(address)

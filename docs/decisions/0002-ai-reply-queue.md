@@ -22,4 +22,4 @@
 
 ## Kiểm chứng và điều kiện xem xét lại
 
-[Be01IT](../../apps/api/src/test/java/com/quochuy/ai/chat/Be01IT.java) kiểm tra thứ tự, ghi trùng, kết quả muộn và transaction với router giả. Lặp lại kịch bản với RPC chậm ở BE-02. Xem xét điều chỉnh lịch poll hoặc chuyển cơ chế giao việc khi số đo backlog, độ trễ hoặc tải DB vượt mục tiêu vận hành.
+[Be01IT](../../apps/api/src/test/java/com/quochuy/ai/chat/Be01IT.java) kiểm tra thứ tự, ghi trùng, kết quả muộn và transaction với router giả. Lặp lại kịch bản với RPC `FULL` chậm ở [mốc 2](../../specs/chatbot-python/tasks.md#moc-2). Xem xét điều chỉnh lịch poll hoặc chuyển cơ chế giao việc khi số đo backlog, độ trễ hoặc tải DB vượt mục tiêu vận hành.

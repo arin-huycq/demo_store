@@ -8,7 +8,7 @@ def test_request_round_trip() -> None:
         conversation_id="22222222-2222-4222-8222-222222222222",
         assistant_code="general",
         question="Gỗ sồi có đặc điểm gì?",
-        routing_mode=pb.GENERAL_ONLY,
+        routing_mode=pb.FULL,
     )
 
     data = request.SerializeToString()

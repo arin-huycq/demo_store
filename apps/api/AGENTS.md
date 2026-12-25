@@ -10,7 +10,7 @@
 - **Phiên và quyền** — Đọc [SecurityConfig](src/main/java/com/quochuy/security/config/SecurityConfig.java), `security/filters/`, `security/session/` và controller liên quan. Khi đổi quyền, kiểm tra cả ca được phép và bị từ chối.
 - **Hợp đồng** — Trước khi đổi endpoint, trường JSON hay mã lỗi, đối chiếu [web](../web/AGENTS.md) và các nơi tiêu thụ. Với sự kiện, kiểm tra cả nơi phát, nơi nhận và thời điểm commit.
 
-## Hội thoại và xử lý nền
+## Hội thoại và xử lý nền hiện tại (BE-01)
 
 Đối chiếu [luồng AI và RAG](docs/ai-domain-summary.md), [schema chat](docs/chat-schema.md) và [quyết định về hàng đợi](../../docs/decisions/0002-ai-reply-queue.md) khi sửa đường ghi tin hoặc xử lý nền.
 
@@ -25,7 +25,7 @@ Cấu hình worker và quy trình xác minh nằm ở [BE-01](../../specs/chatbo
 
 - Đọc [hướng dẫn Python](../chatbot/AGENTS.md), [hợp đồng v1](../../docs/contracts/chatbot-v1.md) và [schema dùng chung](../contracts/proto/chatbot/v1/chatbot.proto). Xác định chế độ định tuyến và nguồn dữ liệu theo ticket.
 - [pom.xml](pom.xml) đã cấu hình `protobuf-maven-plugin` đọc `../contracts/proto`, sinh message và stub Java. Kiểm tra transport gRPC và cách quản lý channel khi làm client. Giữ duy nhất một nguồn `.proto`.
-- Lần theo [AiReplyWork](src/main/java/com/quochuy/ai/chat/model/AiReplyWork.java) và [AiReplyClaim](src/main/java/com/quochuy/ai/chat/model/AiReplyClaim.java) đến router. [GeneralAnswerGenerator](src/main/java/com/quochuy/ai/general/GeneralAnswerGenerator.java) hiện chỉ nhận [GeneralPrompt](src/main/java/com/quochuy/ai/general/dto/GeneralPrompt.java) gồm hai chuỗi. Xác định nơi truyền ID, attempt và danh sách tin có cấu trúc. Tránh suy ngược dữ liệu từ prompt đã ghép.
+- Trong [mốc 2](../../specs/chatbot-python/tasks.md#moc-2), điểm tích hợp là `AiChatService.processNext` sau khi nhận việc. Với `FULL`, chuyển [AiReplyWork](src/main/java/com/quochuy/ai/chat/model/AiReplyWork.java) đã lọc sang client gRPC, lấy ID và attempt từ [AiReplyClaim](src/main/java/com/quochuy/ai/chat/model/AiReplyClaim.java). Python chọn cả năm nguồn. Bỏ qua router, cache, embedding và prompt Java cho lượt này. Quay lui về Java chỉ áp dụng cho lượt mới.
 
 ## Kiểm chứng và bàn giao
 

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 import grpc  # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
-from ..general.service import GeneralAnswerService
+from ..chat.service import ChatService
 from ..generated.chatbot.v1 import chatbot_pb2_grpc as chatbot_api
 from .chatbot_controller import ChatbotController
 
@@ -20,9 +20,7 @@ class LocalCallerInterceptor(grpc.aio.ServerInterceptor):
         if callers == ["store-api"]:
             return await continuation(handler_call_details)
 
-        async def reject(
-            _raw_body: bytes, call_context: grpc.aio.ServicerContext
-        ) -> None:
+        async def reject(_raw_body: bytes, call_context: grpc.aio.ServicerContext) -> None:
             if not callers:
                 code, detail = grpc.StatusCode.UNAUTHENTICATED, "Missing caller"
             else:
@@ -35,11 +33,12 @@ class LocalCallerInterceptor(grpc.aio.ServerInterceptor):
 
 @asynccontextmanager
 async def running_server(
-    answer_service: GeneralAnswerService, *, port: int = 0, grace: float = 5.0
+    answer_service: ChatService, *, port: int = 0, grace: float = 5.0
 ) -> AsyncIterator[str]:
     """Mở gRPC khi vào async with và dừng gRPC khi ra khỏi khối đó."""
     server = grpc.aio.server(
         interceptors=[LocalCallerInterceptor()],
+        maximum_concurrent_rpcs=answer_service.settings.rpc_limit,
         options=[("grpc.so_reuseport", 0)],
     )
     # Đăng ký nơi nhận RPC. Chỉ khi client gọi thì gRPC mới chạy GenerateReply.

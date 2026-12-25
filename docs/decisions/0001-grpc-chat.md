@@ -1,6 +1,6 @@
 # ADR 0001 · Hợp đồng gRPC cho lượt chat
 
-**Trạng thái** · Đã chọn kiến trúc. [Protobuf](../../apps/contracts/proto/chatbot/v1/chatbot.proto) và [server Python thử nghiệm](../../apps/chatbot/README.md#py-01) đã có. Tích hợp client Spring nằm trong [BE-02](../../specs/chatbot-python/tasks.md#be-02).
+**Trạng thái** · Đã thống nhất chuyển trực tiếp sang `FULL` theo [lộ trình ba mốc](../../specs/chatbot-python/tasks.md). Quyết định này thay thế phương án tích hợp riêng `GENERAL_ONLY`. [Server FULL](../../apps/chatbot/README.md#py-01) chạy độc lập.
 
 ## Bối cảnh
 
@@ -9,11 +9,16 @@ Spring sở hữu tin nhắn và quyền truy cập. Dịch vụ Python cần nh
 ## Quyết định
 
 - Dùng unary `GenerateReply` với một schema Protobuf chung cho Java và Python. Giữ HTTP và WebSocket giữa trình duyệt với Spring.
-- Triển khai từng bước qua `GENERAL_ONLY`. Router Java quyết định nhánh, Spring truyền câu hỏi và các tin có cấu trúc. Spring xác minh `request_id` và `attempt` trước khi ghi kết quả. Chuyển toàn bộ router sang Python thuộc giai đoạn `FULL`.
+- Ngay từ lần tích hợp đầu tiên, Spring gửi `GenerateReply(FULL)` sau khi nhận việc và commit. Python chọn FAQ, CACHE, BUSINESS, RAG hoặc GENERAL, dựng prompt và gọi model khi cần. Bỏ qua router, cache và embedding Java cho lượt này.
+- Spring chọn dữ liệu được phép gửi và truyền câu hỏi tách khỏi lịch sử. Spring kiểm tra `request_id`, `attempt`, nguồn, nội dung và usage rồi xác minh lại quyền và lease khi ghi. Python quản lý cache và usage chi tiết.
 - Áp dụng deadline cho từng RPC và giới hạn số lời gọi đồng thời. Nếu kết quả chưa rõ, không tự gọi model lần hai cho cùng lượt. Chuyển cấu hình về Java chỉ áp dụng cho lượt mới.
-- Dành RabbitMQ cho thiết kế nhập tài liệu nền có mã job và sự kiện kết quả. Luồng chat không phụ thuộc vào việc triển khai hàng đợi nhập tài liệu.
+- Mốc 2 kết nối gRPC ngược để Spring kiểm tra quyền và cấp dữ kiện đơn. RabbitMQ cho tài liệu lớn và streaming là phần mở rộng. Giữ schema [Protobuf unary](../../apps/contracts/proto/chatbot/v1/chatbot.proto) và số enum đã phát hành.
 
 ## Phương án và hệ quả
+
+Phương án chuyển riêng GENERAL vẫn chạy các bước tra cứu và embedding Java trước RPC, đồng thời cần duy trì một cách tích hợp tạm thời. Đi thẳng sang `FULL` cho phép kiểm thử một router Python thống nhất. Đổi lại, Python phải xử lý đủ năm nguồn trước khi nghiệm thu tích hợp, và cả FAQ/CACHE đều chịu thêm độ trễ mạng. Đo p50/p95, thông lượng, tỷ lệ lỗi và chi phí theo nguồn trên cùng bộ dữ liệu trước khi mở rộng.
+
+Giữ luồng Java cũ để đối chiếu và [quay lui](../../specs/chatbot-python/requirements.md#rollback) cho lượt mới. Mỗi lượt chỉ chạy một router. Gỡ mã Java sau khi kiểm tra quyền ghi dữ liệu và diễn tập phục hồi.
 
 HTTP/JSON có thể dùng cho một request và response, nhưng sẽ cần duy trì tương thích kiểu dữ liệu giữa hai bên. Protobuf cung cấp schema chung và mã sinh, đổi lại cả hai build phải quản lý compiler, plugin và phiên bản runtime. Luồng request/reply qua broker cần thêm cơ chế đối chiếu phản hồi và xử lý quá hạn trong khi Spring đã có [hàng đợi bền vững](0002-ai-reply-queue.md).
 

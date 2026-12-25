@@ -18,10 +18,12 @@ Nguyên nhân giỏ ở trạng thái `LOCKED` trong ca này vẫn chưa đượ
 
 ## Chat AI đã kiểm tra ranh giới transaction với router giả
 
-Ở `5cf98eb`, `AiChatService.generateReply` giữ transaction qua lời gọi model. Sau khi tách transaction trong [BE-01](../specs/chatbot-python/be-01.md), [ca router chậm](../specs/chatbot-python/be-01.md#powershell) đã đạt trên PostgreSQL thử ngày 22/12/2026. Khi M1 còn chờ, Hikari báo 0 connection bận tại thời điểm kiểm tra, M2 commit được và hội thoại khác hoàn tất. Cần [kiểm tra lại với RPC chậm ở BE-02](../specs/chatbot-python/tasks.md#be-02) và đo riêng với provider thật.
+Ở `5cf98eb`, `AiChatService.generateReply` giữ transaction qua lời gọi model. Sau khi tách transaction trong [BE-01](../specs/chatbot-python/be-01.md), [ca router chậm](../specs/chatbot-python/be-01.md#powershell) đã đạt trên PostgreSQL thử ngày 22/12/2026. Khi M1 còn chờ, Hikari báo 0 connection bận tại thời điểm kiểm tra, M2 commit được và hội thoại khác hoàn tất. Cần [kiểm tra lại với RPC `FULL` chậm ở mốc 2](../specs/chatbot-python/tasks.md#moc-2) và đo riêng với provider thật.
 
-## INT-01 · Đối chiếu địa chỉ STOMP khi thử trên trình duyệt
+<a id="chat-stomp"></a>
+
+## Mốc 2 · Đối chiếu địa chỉ STOMP khi thử trên trình duyệt
 
 Ở mốc BE-01, [Spring phát tin](../apps/api/src/main/java/com/quochuy/websocket/publisher/StompChatRealtimePublisher.java) tới `/topic/conversations.{id}`, còn [React đăng ký](../apps/web/src/chat.tsx) `/topic/conversations/{id}`. Khác biệt này thấy được trong source. Ảnh hưởng trên trình duyệt chưa được xác minh.
 
-Khi làm INT-01, đối chiếu frame `SUBSCRIBE` và `MESSAGE` cho cùng UUID hội thoại với tin AI đã lưu qua API lịch sử. Kiểm tra cả trang chat và widget. Tách việc tải lại qua HTTP khỏi [nhánh realtime](../specs/chatbot-python/architecture-evolution.md#be01) trước khi quy lỗi cho gRPC.
+Khi [tích hợp Spring với Python](../specs/chatbot-python/tasks.md#moc-2), đối chiếu frame `SUBSCRIBE` và `MESSAGE` cho cùng UUID hội thoại với tin AI đã lưu qua API lịch sử. Kiểm tra cả trang chat và widget. Tách việc tải lại qua HTTP khỏi [nhánh realtime](../specs/chatbot-python/architecture-evolution.md#be01) trước khi quy lỗi cho gRPC.

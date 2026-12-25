@@ -1,7 +1,3 @@
-from typing import Protocol
+from ..providers.base import LlmProvider
 
-from .models import GeneralReply, GeneralRequest
-
-
-class LlmProvider(Protocol):
-    async def generate(self, request: GeneralRequest) -> GeneralReply: ...
+__all__ = ["LlmProvider"]

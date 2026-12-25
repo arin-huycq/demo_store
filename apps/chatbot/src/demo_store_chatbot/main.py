@@ -1,4 +1,4 @@
-"""Điểm khởi động chung của PY-01. Đọc từ khối if __name__ ở cuối file."""
+"""Chạy Python FULL với chatbot_db riêng và Ollama giả lập mặc định."""
 
 import argparse
 import asyncio
@@ -6,54 +6,62 @@ import logging
 import signal
 import sys
 
-from .general.fake_provider import FakeProvider
-from .general.service import GeneralAnswerService
+from .chat.service import ChatService
+from .config import Settings
+from .database.connection import database
+from .providers.ollama_mock import OllamaMock
 from .rpc.server import running_server
 
 
 def parse_args() -> argparse.Namespace:
     """Đọc các tham số sau python -m demo_store_chatbot.main."""
-    parser = argparse.ArgumentParser(description="Chatbot PY-01 chạy trên máy local")
+    parser = argparse.ArgumentParser(description="Chatbot FULL chạy trên máy local")
     parser.add_argument("--port", type=int, default=50051, help="Cổng gRPC (50051)")
     parser.add_argument(
         "--delay",
         type=float,
         default=0.0,
-        help="Số giây FakeProvider chờ trước khi trả lời",
+        help="Số giây Ollama giả lập chờ trước khi trả lời",
     )
     # store_true nghĩa là vắng cờ thì False, có cờ thì True.
     # argparse đổi dấu gạch ngang thành gạch dưới trong tên thuộc tính.
-    parser.add_argument(
-        "--with-restapi", action="store_true", help="Bật thêm REST trên cổng 8000"
-    )
+    parser.add_argument("--with-restapi", action="store_true", help="Bật thêm REST trên cổng 8000")
     return parser.parse_args()
 
 
 async def main(args: argparse.Namespace) -> None:
-    # 2. Tự tạo và truyền dependency qua constructor như khi khai báo @Bean.
-    # Đến đây chưa có request nào, FakeProvider.generate() chưa chạy.
-    provider = FakeProvider("Gỗ sồi có vân rõ.", delay=args.delay)
-    answer_service = GeneralAnswerService(provider)
+    """Khởi tạo các thành phần dùng chung và quản lý vòng đời server.
 
+    database() cấp AiStore cho toàn bộ phiên chạy. Khi thoát, các khối
+    lồng nhau dừng gRPC, đóng provider rồi giải phóng pool kết nối DB.
+    """
+    settings = Settings()
     # Cờ ban đầu là False. Trên Unix, SIGTERM bật cờ để kết thúc shutdown.wait().
     shutdown = asyncio.Event()
     if sys.platform != "win32":
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, shutdown.set)
 
-    # 3. Cả hai chế độ đều vào đây. running_server đăng ký ChatbotController,
-    # mở cổng gRPC rồi mới yield để Python chạy tiếp phần bên trong async with.
-    async with running_server(answer_service, port=args.port):
-        if args.with_restapi:
-            # 4a. Chỉ nạp FastAPI và Uvicorn khi có --with-restapi.
-            from .rest.server import serve_rest
+    async with database(settings) as store:
+        if settings.provider == "gemini":
+            from .providers.gemini import GeminiProvider
 
-            # Trong lúc chờ REST dừng, event loop vẫn xử lý được các RPC.
-            await serve_rest()
+            provider = GeminiProvider(settings)
         else:
-            # 4b. Mặc định chỉ có gRPC. Chờ ở đây để giữ server mở.
-            # Ctrl+C hủy task main đang chờ, kể cả khi cờ shutdown chưa bật.
-            await shutdown.wait()
-        # 5. Khi rời async with, kể cả do Ctrl+C, finally trong running_server dừng gRPC.
+            provider = OllamaMock(args.delay)
+        try:
+            service = ChatService(store, provider, settings)
+            await store.reconcile_pending()
+            await service.faq.refresh()
+            async with running_server(service, port=args.port):
+                if args.with_restapi:
+                    from .rest.server import serve_rest
+
+                    await serve_rest()
+                else:
+                    # gRPC đã start. Chỉ task main chờ ở đây, event loop vẫn xử lý RPC.
+                    await shutdown.wait()
+        finally:
+            await provider.close()
 
 
 if __name__ == "__main__":
@@ -62,7 +70,12 @@ if __name__ == "__main__":
     args = parse_args()
     logging.basicConfig(level=logging.INFO)
     try:
-        asyncio.run(main(args))
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        logging.getLogger("google_genai").setLevel(logging.ERROR)
+        loop_factory = (
+            asyncio.SelectorEventLoop if sys.platform == "win32" else asyncio.new_event_loop
+        )
+        asyncio.run(main(args), loop_factory=loop_factory)
     except KeyboardInterrupt:
         # Cho phép dừng bằng Ctrl+C mà không in traceback.
         pass
@@ -71,4 +84,8 @@ if __name__ == "__main__":
             raise
         raise SystemExit(
             "Thiếu thư viện REST. Hãy chạy uv sync --locked --group rest-example"
+        ) from None
+    except Exception as error:  # noqa: BLE001 - Không in URL, khóa hay lỗi SDK khi khởi động.
+        raise SystemExit(
+            f"FULL startup/runtime error ({type(error).__name__}). Check config, database and permissions."
         ) from None

@@ -1,21 +1,23 @@
 # Hợp đồng chatbot v1 · Spring Boot, Python và RabbitMQ
 
-[Đặc tả](../../specs/chatbot-python/requirements.md) · [Task triển khai](../../specs/chatbot-python/tasks.md)
+[Đặc tả](../../specs/chatbot-python/requirements.md) · [Lộ trình ba mốc](../../specs/chatbot-python/tasks.md)
 
-**Trạng thái** — [Protobuf unary](../../apps/contracts/proto/chatbot/v1/chatbot.proto) và [server thử PY-01](../../apps/chatbot/README.md#py-01) đã có trong repo. [BE-01](../../specs/chatbot-python/be-01.md) quản lý lượt ở Spring. Chưa tích hợp client gRPC vào luồng chat. Streaming và queue tài liệu là thiết kế cho giai đoạn sau.
+**Hiện có** · [Python FULL](../../apps/chatbot/README.md#py-01) nhận `FULL = 2`. `GENERAL_ONLY = 1` được giữ trong [schema](../../apps/contracts/proto/chatbot/v1/chatbot.proto) để đọc thông điệp cũ. Spring đang gọi router Java theo [BE-01](../../specs/chatbot-python/be-01.md).
+
+**Hợp đồng cần triển khai** · [Mốc 1](../../specs/chatbot-python/tasks.md#moc-1) bổ sung xử lý `FULL` ở Python. [Mốc 2](../../specs/chatbot-python/tasks.md#moc-2) dùng thẳng `FULL` cho mọi yêu cầu từ Spring tới chatbot. Giữ giá trị enum cũ để bảo toàn tương thích Protobuf. Spring giao trọn lượt cho Python ngay từ mốc này.
 
 ## 1. Bản đồ giao tiếp
 
 | Bên gọi → bên nhận | Hợp đồng dự kiến | Khi sử dụng |
 | --- | --- | --- |
 | React → Spring | `POST /api/backend/messages` và API lịch sử hiện tại | Spring trả tin người dùng đã lưu. Web nhận `message.created` qua STOMP khi có tin mới. |
-| Spring → Python | `chatbot.v1.ChatbotService/GenerateReply`, unary gRPC | Một lượt hỏi đáp. Spring chỉ gọi sau khi đã commit tin. |
-| Spring → Python | `chatbot.v1.ChatbotService/GenerateReplyStream`, server streaming | Giai đoạn sau, mỗi lượt chọn một trong hai phương thức. |
-| Python → Spring | `store.v1.StoreContextService/GetOrderContext`, unary gRPC | Mở rộng BUSINESS khi người hỏi cần dữ liệu đơn hàng đã phân quyền. |
-| Spring → RabbitMQ → Python | `ImportDocument` | Yêu cầu nhập một phiên bản tài liệu, xử lý nền. |
+| Spring → Python | `chatbot.v1.ChatbotService/GenerateReply`, unary gRPC | Một lượt `USER_AI` chọn Python. Spring gọi sau khi đã commit transaction nhận việc. |
+| Spring → Python | `chatbot.v1.ChatbotService/GenerateReplyStream`, server streaming | Mở rộng riêng cho streaming. |
+| Python → Spring | `store.v1.StoreContextService/GetOrderContext`, unary gRPC | Mốc 2, BUSINESS khi người hỏi cần dữ liệu đơn hàng đã phân quyền. |
+| Spring → RabbitMQ → Python | `ImportDocument` | Mở rộng riêng cho nhập tài liệu lớn, xử lý nền. |
 | Python → RabbitMQ → Spring | `DocumentImported` hoặc `DocumentImportFailed` | Kết quả cuối để Spring cập nhật trạng thái admin. |
 
-**Phạm vi [BE-02](../../specs/chatbot-python/tasks.md#be-02).** Chỉ gọi `GenerateReply` sau khi Java chọn GENERAL. Java vẫn có thể chạy truy xuất RAG và gọi embedding trước khi đi đến GENERAL. Việc chuyển prompt RAG, vector, từng đoạn tài liệu và embedding sang Python thuộc kiến trúc đích.
+**Một lượt, một router.** Khi chọn Python, [AiChatService](../../apps/api/src/main/java/com/quochuy/ai/chat/service/AiChatService.java#L34) gọi `GenerateReply(FULL)` đúng một lần và bỏ qua toàn bộ router AI Java. Python chọn FAQ → CACHE → BUSINESS → RAG → GENERAL. FAQ và CACHE vẫn đi qua RPC nhưng không gọi provider. Khi chọn đường Java để đối chiếu hoặc quay lui, Spring không gửi RPC. Tin AI và chat người với người không kích hoạt xử lý.
 
 ## 2. Quy ước gRPC và Protobuf
 
@@ -27,46 +29,49 @@ Mỗi enum dành giá trị 0 cho `UNSPECIFIED`. Từ chối giá trị thiếu 
 
 ### 2.1. GenerateReply
 
-[Schema unary](../../apps/contracts/proto/chatbot/v1/chatbot.proto) quy định kiểu và số trường. [Mapper PY-01](../../apps/chatbot/src/demo_store_chatbot/rpc/mapping.py) kiểm tra dữ liệu đầu vào. Mỗi ID lịch sử phải là UUID khác nhau và khác `request_id`. Hai tin khác ID vẫn có thể trùng nội dung.
+[Schema unary](../../apps/contracts/proto/chatbot/v1/chatbot.proto) quy định kiểu và số trường. [Mapper FULL](../../apps/chatbot/src/demo_store_chatbot/rpc/mapping.py) kiểm tra dữ liệu đầu vào. Mỗi ID lịch sử phải là UUID khác nhau và khác `request_id`. Hai tin khác ID vẫn có thể trùng nội dung.
 
-**Môi trường thử local.** [Server PY-01](../../apps/chatbot/src/demo_store_chatbot/rpc/server.py) nghe trên `127.0.0.1`, mặc định `50051` khi chạy [main.py](../../apps/chatbot/src/demo_store_chatbot/main.py). Gửi đúng một metadata `x-demo-service` với giá trị `store-api` như [client mẫu](../../apps/chatbot/examples/py01_client.py). Interceptor trả `UNAUTHENTICATED` nếu thiếu và `PERMISSION_DENIED` nếu sai hoặc lặp. Đây là quy ước mô phỏng trên loopback, chỉ dùng với dữ liệu giả. Xác thực giữa các service còn phải chốt cho INT-01.
+**Môi trường thử local.** [Server FULL](../../apps/chatbot/src/demo_store_chatbot/rpc/server.py) nghe trên `127.0.0.1`, mặc định `50051` khi chạy [main.py](../../apps/chatbot/src/demo_store_chatbot/main.py). Gửi đúng một metadata `x-demo-service` với giá trị `store-api` như [client mẫu FULL](../../apps/chatbot/examples/py01_client.py#L18). Interceptor trả `UNAUTHENTICATED` nếu thiếu và `PERMISSION_DENIED` nếu sai hoặc lặp. Đây là quy ước mô phỏng trên loopback, chỉ dùng với dữ liệu giả. Cần chốt xác thực giữa các service và giới hạn dữ liệu ở mốc 2.
 
 | Trường yêu cầu | Kiểu Protobuf | Quy tắc |
 | --- | --- | --- |
-| `request_id` | string UUID | Bằng ID tin người dùng đã lưu. Giữ nguyên khi thử lại cùng lượt. |
-| `attempt` | uint32 | Số lần xử lý, bắt đầu từ 1. Spring tăng khi cấp lượt mới. |
+| `request_id` | string UUID | Dùng `claim.userMessageId` của tin USER đã lưu, khớp với ID tin đích. Không dùng `clientMessageId` và không sinh ID mới. |
+| `attempt` | uint32 | Lấy `claim.attempt` do Spring cấp khi nhận việc, bắt đầu từ 1. |
 | `conversation_id` | string UUID | Spring kiểm tra tin thuộc đúng hội thoại và người gửi còn quyền. |
 | `assistant_code` | string | Mã trợ lý của hội thoại, ví dụ `general`. Python phân loại nhóm tài liệu riêng. |
 | `question` | string | Nội dung tin đích đã lọc, bắt buộc còn nội dung. |
-| `history` | danh sách Message | Xếp từ cũ đến mới. Mỗi phần tử gồm `message_id`, `role` và `content`. Đợt đầu chỉ gửi tối đa 19 tin USER trước tin đích. Không lặp lại `question` hoặc đưa tin mới hơn vào lịch sử. |
-| `routing_mode` | enum | `GENERAL_ONLY` cho đợt đầu đã được router Java chọn, `FULL` khi Python sở hữu router. Chỉ Spring đặt theo cấu hình triển khai. |
+| `history` | danh sách Message | Xếp từ cũ đến mới. Mỗi phần tử gồm `message_id`, `role` và `content`. Từ `AiReplyWork.messages` đã lọc, gửi tối đa 19 tin USER trước tin đích. Không lặp lại `question` hoặc đưa tin mới hơn vào lịch sử. |
+| `routing_mode` | enum | Spring đặt `FULL` cho mọi RPC chat tích hợp. Chế độ Java không phát sinh RPC. Từ chối giá trị thiếu hoặc không được hỗ trợ. |
 
 | Trường kết quả | Kiểu Protobuf | Quy tắc |
 | --- | --- | --- |
 | `request_id`, `attempt` | như yêu cầu | Phải khớp lượt đang xử lý. Spring loại kết quả trễ hoặc sai ID. |
 | `content` | string | Có nội dung sau khi loại khoảng trắng, nằm trong giới hạn đã thống nhất. |
-| `source` | enum | `FAQ`, `CACHE`, `BUSINESS`, `RAG` hoặc `GENERAL`. Adapter Java ánh xạ `GENERAL` sang `AiAnswerSource.AI` trong giai đoạn chuyển đổi. |
+| `source` | enum | Python trả một trong `FAQ`, `CACHE`, `BUSINESS`, `RAG`, `GENERAL`. Từ chối nguồn thiếu hoặc không nhận diện. Nếu còn dùng [AiAnswerSource](../../apps/api/src/main/java/com/quochuy/ai/chat/enums/AiAnswerSource.java), giữ bốn tên đầu, ánh xạ `GENERAL` sang `AI`. |
 | `latency_ms` | uint64 | Thời gian xử lý tại Python. Spring đo riêng thời gian toàn RPC và thời gian từ lúc lưu tin. |
 | `usage` | danh sách ModelUsage | Mỗi lần gọi thực tế có `operation`, `provider`, `model`, `latency_ms` và các số token nếu provider trả về. FAQ và cache có danh sách rỗng. |
 
 `ModelUsage` phân biệt `GENERATION`, `EMBEDDING` và `VISION`. Các trường `prompt_tokens`, `completion_tokens`, `total_tokens` là số nguyên không âm tùy chọn. Thiếu số liệu không được suy thành 0. Khi lỗi, Python vẫn ghi nhận lần gọi và trạng thái chưa rõ nếu thiếu phản hồi. Spring lưu liên kết request với tin AI. Python là nguồn đối soát chi phí sau khi chuyển giao.
 
-**Ví dụ kiểm thử unary với dữ liệu giả**
+[AiRoutedResponse](../../apps/api/src/main/java/com/quochuy/ai/chat/dto/AiRoutedResponse.java) và [luồng ghi hiện tại](../../apps/api/src/main/java/com/quochuy/ai/chat/service/AiReplyTransactions.java) chỉ biểu diễn một bộ số liệu cho mỗi câu trả lời. Ở mốc 2, kiểm tra toàn bộ danh sách trước khi chuyển về DTO nội bộ. Giữ các mục theo từng lần gọi. Khi danh sách rỗng, bỏ qua việc ghi usage model. Chỉ Python ghi cache của lượt `FULL`. Spring đối chiếu kết quả bằng ID và attempt, ghi trạng thái lượt và đo độ trễ RPC riêng.
+
+**Ví dụ nghiệm thu FULL với dữ liệu giả ở mốc 1 và 2**
 
 | Thành phần | Giá trị |
 | --- | --- |
 | ID tin hỏi và lần xử lý | `11111111-1111-4111-8111-111111111111`, `1` |
 | Hội thoại và trợ lý | `22222222-2222-4222-8222-222222222222`, `general` |
-| Dữ liệu vào | `GENERAL_ONLY`, lịch sử rỗng, câu hỏi “Gỗ sồi có đặc điểm gì?” |
-| Kết quả giả | Cùng ID và lần xử lý, `GENERAL`, “Gỗ sồi có vân rõ.”, 125 ms |
-| Usage giả | Một mục `GENERATION`, provider `test-double`, model `demo-model`, 120 ms, bỏ trống các trường token. |
-| Kiểm tra âm | Đổi ID, trả chuỗi rỗng hoặc gửi lại lần 1 khi lần 2 đang chạy. Không tạo tin AI từ kết quả đó. |
+| Dữ liệu vào | `FULL`, lịch sử rỗng, câu hỏi “Gỗ sồi có đặc điểm gì?” |
+| Khi không có FAQ, cache, dữ kiện hay tài liệu phù hợp | Cùng ID và lần xử lý, `GENERAL`, “Gỗ sồi có vân rõ.”, 125 ms |
+| Usage giả | Trong ví dụ này, giả lập bước truy xuất không gọi embedding. Chỉ có một mục `GENERATION` của `test-double` / `demo-model`, 120 ms, bỏ trống các trường token. |
+| Thay dữ liệu thử, giữ `FULL` | Cho câu hỏi khớp FAQ hoặc cache và kiểm tra `usage=[]`. Nếu đã tạo embedding rồi sinh câu, kiểm tra cả `EMBEDDING` và `GENERATION`, kể cả khi [truy xuất xong phải chuyển GENERAL](../../specs/chatbot-python/moc-1-python-ai.md#rag). |
+| Kiểm tra âm | Đổi ID hoặc attempt, trả nguồn lạ, nội dung rỗng hay usage sai. Spring loại phản hồi, không lưu tin AI và không làm hỏng lượt mới. |
 
 ### 2.2. Bảo mật, lỗi và thời hạn
 
 - Chỉ mở cổng gRPC trong mạng nội bộ. Xác thực danh tính service ở cả hai chiều. Đề xuất mTLS giữa các máy. Dùng danh tính giả trong test. Không chuyển cookie, JWT trình duyệt hoặc API key nhà cung cấp trong request nghiệp vụ.
 - Đặt deadline rõ ràng trên client. Python dành thời gian trả kết quả và truyền ngân sách còn lại cho provider hoặc RPC phụ. Hủy tác vụ hạ nguồn khi có thể. Spring dùng lại channel và giới hạn số lượt đồng thời. Xem [deadline của gRPC](https://grpc.io/docs/guides/deadlines/).
-- BE-02 không tự gọi lại hoặc gọi thêm model Java cho cùng lượt khi RPC lỗi. Chuyển cờ sang Java áp dụng cho lượt mới. Một deadline hết hạn chưa cho biết provider đã tính phí hay chưa.
+- Không tự gọi lại hoặc gọi thêm model Java cho cùng lượt khi RPC lỗi. Chuyển cờ sang Java áp dụng cho lượt mới. Một deadline hết hạn chưa cho biết provider đã tính phí hay chưa.
 
 | Tình huống | [Status gRPC](https://grpc.io/docs/guides/status-codes/) | Hành vi |
 | --- | --- | --- |
@@ -79,15 +84,21 @@ Mỗi enum dành giá trị 0 cho `UNSPECIFIED`. Từ chối giá trị thiếu 
 
 Lỗi RPC sau khi tin người dùng đã commit không thể thay đổi phản hồi HTTP trước đó. Theo BE-01, Spring chỉ ghi `FAILED` cùng mã lỗi nội bộ nếu lượt còn hiệu lực. Không ghi đè lượt khác. Giữ UI hiện tại, người dùng thử lại bằng tin mới.
 
-**Ba mốc thời gian.** Lease mặc định 120 giây bảo vệ quyền ghi của worker. Deadline RPC do client BE-02 đặt cho từng lời gọi. [Controller PY-01](../../apps/chatbot/src/demo_store_chatbot/rpc/chatbot_controller.py) dành tối đa 10 giây cho xử lý GENERAL và chừa 50 ms cho phản hồi nếu có deadline. Hai giá trị trong Python là thiết lập thử local.
+**Ba mốc thời gian.** Lease mặc định 120 giây bảo vệ quyền ghi của worker. Client đặt deadline từng RPC theo thời gian lease còn lại, chừa thời gian cho transaction ghi. Nếu không đủ thời gian thì không gửi. Giới hạn đồng thời và thời gian chờ cần được đo ở mốc 2. [Controller FULL](../../apps/chatbot/src/demo_store_chatbot/rpc/chatbot_controller.py) mặc định dành tối đa 18 giây cho cả lượt và chừa 200 ms cho phản hồi nếu có deadline. Hai giá trị trong Python là thiết lập thử local.
 
-### 2.3. Streaming và dữ liệu nghiệp vụ
+### 2.3. Streaming mở rộng và tra cứu đơn hàng ở mốc 2
+
+Hai RPC dưới đây chưa có trong schema v1 hiện tại. Mốc 1 thử BUSINESS bằng dữ kiện giả. Mốc 2 nối `GetOrderContext` khi tích hợp Spring. [Kịch bản BUSINESS của mốc 1](../../specs/chatbot-python/moc-1-python-ai.md#business) gắn quyền giả với từng lượt trong môi trường thử. Các UUID của request không chứng minh quyền sở hữu đơn hàng.
 
 - `GenerateReplyStream` dùng cùng yêu cầu. Mỗi phần có `request_id`, `attempt`, `sequence` tăng dần và loại `DELTA` hoặc `FINAL`. DELTA mang đoạn text tạm. FINAL mang kết quả đầy đủ theo mục 2.1. Spring thay phần tạm bằng tin đã commit, không nối lại toàn bộ nội dung vào các đoạn trước. Nếu thiếu FINAL, không ghi tin thành công. Thử cả trường hợp hủy và nhận lại sự kiện sau khi kết nối lại.
 - `GetOrderContext` nhận `request_id`, `attempt` và mã đơn tùy chọn. Spring tra ngược người gửi từ lượt hợp lệ, kiểm tra thành viên, quyền sở hữu đơn và danh tính service. Chỉ trả các trường được phép như trạng thái và thời điểm cập nhật. Không tin ID người dùng do LLM cung cấp. Không phân biệt thông báo đơn không tồn tại với đơn ngoài quyền ở giao diện người dùng.
 - Giới hạn RPC phụ trong deadline lượt chính. RPC phụ không gọi lại chatbot. Không giữ transaction hoặc dùng chung một nhóm worker đã bị chặn hết bởi các lượt chat đang đợi dữ liệu. Nếu thiếu dữ kiện thì trả hướng dẫn an toàn, bỏ qua cache dùng chung.
 
-## 3. Hợp đồng RabbitMQ cho tài liệu
+<a id="document-jobs"></a>
+
+## 3. Mở rộng riêng · RabbitMQ cho tài liệu lớn
+
+Đây là thiết kế cho job nền và [AC7](../../specs/chatbot-python/requirements.md#acceptance). Việc chuyển luồng nhập hiện có sang Python ở [mốc 3](../../specs/chatbot-python/tasks.md#moc-3) có thể hoàn tất độc lập với hàng đợi này.
 
 ### 3.1. Chuyển API admin sang xử lý nền
 

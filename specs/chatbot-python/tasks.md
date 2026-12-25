@@ -1,112 +1,79 @@
-# Lộ trình chuyển dịch vụ chatbot sang Python
+# Lộ trình chatbot Python · Chuyển thẳng sang FULL
 
-[Tiêu chí AC1–AC9](requirements.md) · [Hợp đồng v1](../../docs/contracts/chatbot-v1.md) · [Phạm vi từng giai đoạn](architecture-evolution.md) · [Quy trình đóng góp](../../CONTRIBUTING.md)
+[Đặc tả và tiêu chí nghiệm thu](requirements.md#acceptance) · [Luồng xử lý](architecture-evolution.md#full) · [Hợp đồng gRPC](../../docs/contracts/chatbot-v1.md#generate-reply) · [ADR 0001](../../docs/decisions/0001-grpc-chat.md)
 
-**Mốc bàn giao trên `react-spring-python`** · `5cf98eb` có PY-00 đến PY-01. `7f0061c` có [BE-01](be-01.md) và kết quả 19/19 ca đạt trên bộ thử Java. [Tiếp nhận BE-02](#be-02) là bước tiếp theo. BE-02 và INT-01 chưa triển khai tại mốc này. BASE-01 và BASE-02 cần số liệu riêng trước khi kết luận về hiệu năng.
+**Quyết định** · Ngay từ lần tích hợp đầu tiên, Spring giao trọn lượt AI cho Python bằng `GenerateReply` với `routing_mode=FULL`. Python chọn FAQ, CACHE, BUSINESS, RAG hoặc GENERAL. Bỏ bước tích hợp riêng `GENERAL_ONLY`. Trong thời gian chuyển đổi, mỗi lượt chỉ chạy một router.
 
-Mỗi mã xác định một phạm vi có thể review độc lập. Khi cập nhật trạng thái, liên kết đến thay đổi và bằng chứng kiểm chứng, ghi rõ các phụ thuộc còn thiếu. Tách kết quả kiểm tra trên môi trường giả lập khỏi kết quả tích hợp nhiều tiến trình.
-
-## Giai đoạn 0 · Thiết lập số liệu đối chiếu cho Java
-
-| Ticket | Phạm vi | Tiêu chí nghiệm thu |
+| Mốc | Kết quả bàn giao | Điều kiện bắt đầu |
 | --- | --- | --- |
-| BASE-01 | Lập bộ câu hỏi giả cho FAQ, cache, BUSINESS có và thiếu dữ kiện, RAG đúng và sai nhóm, GENERAL, chat người với người. Ghi nguồn, số lần gọi model, độ trễ và nội dung kỳ vọng. | Có ca cố định cho mỗi nhánh. Ghi rõ BUSINESS hiện cần giả lập dữ kiện. Có câu không liên quan dù DB có vector. |
-| BASE-02 | Dùng PostgreSQL dev và model giả có thể tạm dừng. Gửi M1, M2 cùng hội thoại và một tin ở hội thoại khác. Ghi thời điểm commit, khóa, transaction và số connection bận. | Có bảng đo trước thay đổi. Phân biệt chờ khóa với chờ mượn connection. Giữ nguyên kịch bản để chạy lại ở BE-02. |
+| [1 · Python xử lý trọn lượt](#moc-1) | Gọi trực tiếp Python và kiểm chứng đủ năm nguồn | Schema v1, PostgreSQL + pgvector và dữ liệu thử |
+| [2 · Spring gọi FULL](#moc-2) | Trang chat và widget gửi, nhận và tải lại đúng tin qua Spring | Phát triển client song song với mốc 1 bằng server giả. Nghiệm thu hai service sau khi Python đạt mốc 1 |
+| [3 · Chuyển quyền sở hữu và vận hành](#moc-3) | Python quản lý dữ liệu AI và nhập tài liệu. Có bằng chứng quay lui trước khi gỡ AI Java | Mốc 2 đạt trên môi trường thử và đã kiểm kê dữ liệu cần chuyển |
 
-## Giai đoạn 1 · Python tối thiểu và hợp đồng chung
+**Hiện trạng** · [BE-01](be-01.md#results) vẫn gọi Java. [Server Python FULL](../../apps/chatbot/README.md#py-01) chạy độc lập với database riêng, dữ liệu sơn tổng hợp và API Ollama giả lập. Xem [kiểm thử](../../apps/chatbot/tests/test_pg_full.py). Tích hợp Spring và chuyển dữ liệu thật chưa thực hiện.
 
-| Ticket | Phạm vi | Tiêu chí nghiệm thu |
-| --- | --- | --- |
-| PY-00 | Dựng package trong `apps/chatbot` bằng uv, tách cấu hình, mã nguồn và test. Chọn phiên bản Python tương thích các dependency. | Từ môi trường sạch có thể cài theo lockfile, import package và chạy test không cần khóa thật. |
-| PY-00A | Viết nghiệp vụ GENERAL thuần Python với provider giả trả câu cố định, chậm, rỗng hoặc phát sinh lỗi. Chưa cần mạng hoặc DB. | Đổi provider bằng cách truyền dependency. Có test thành công, nội dung rỗng và hủy tác vụ. |
-| RPC-01 | Định nghĩa hợp đồng unary theo mục 2 của hợp đồng v1. Sinh mã Java và Python từ cùng schema. | Java và Python đọc lại cùng mẫu tiếng Việt. Phân biệt số token bằng 0 với số token bị thiếu. |
-| PY-01 | Dựng server `grpc.aio` gọi nghiệp vụ PY-00A. Kiểm tra request, ánh xạ lỗi, xử lý deadline và dừng server có kiểm soát. | Client thử nhận đúng ID, attempt, source và usage. Một RPC chậm không làm dừng một RPC độc lập. |
+<a id="moc-1"></a>
 
-**Ranh giới kiểm chứng** · [Client mẫu](../../apps/chatbot/examples/py01_client.py) gọi gRPC cục bộ mà không cần Spring, RabbitMQ hoặc Gemini. Việc nối ứng dụng Spring vào luồng này thuộc giai đoạn 2.
+## Mốc 1 · Xây dựng dịch vụ AI độc lập bằng Python
 
-## Giai đoạn 2 · Nối Spring với Python mà không giữ khóa
+**Bàn giao** · Một tiến trình Python chạy độc lập. Client thử luôn gửi `FULL`. Router Python chọn nguồn dựa trên câu hỏi, lịch sử và dữ liệu được phép sử dụng.
 
-**BE-01** · [Kết quả và quy trình xác minh](be-01.md#powershell) bao gồm tình huống một câu hỏi mới được lưu khi lượt trước vẫn chờ router Java giả.
+[Thiết kế mốc 1](moc-1-python-ai.md) · [Module và trách nhiệm](moc-1-python-ai.md#modules) · [Luồng FULL](moc-1-python-ai.md#luong-full) · [Quyết định đã chốt](moc-1-python-ai.md#quyet-dinh)
 
-| Ticket | Phạm vi | Tiêu chí nghiệm thu |
-| --- | --- | --- |
-| BE-01 | Tạo cơ chế lưu lượt AI cùng tin người dùng. Chọn thứ tự theo hội thoại, trạng thái lỗi và cách phục hồi khi worker chết. Tách transaction nhận việc, chờ bên ngoài và ghi kết quả. | Gửi trùng cùng tin chỉ tạo một yêu cầu. Khi restart sau commit, lượt chờ vẫn được tìm thấy. Tin AI và chat người với người không tạo lượt. |
-| [BE-02](#be-02) | Thêm client gRPC dùng lại channel, giới hạn đồng thời, deadline và cờ chọn GENERAL Java hoặc Python. Truyền tin đích và lịch sử đến adapter. | Chạy lại kịch bản BASE-02 với server giả. Đối chiếu AC3 và AC4. |
-| INT-01 | Nối PY-01 và BE-02. Giữ router Java, chỉ chuyển GENERAL bằng `GENERAL_ONLY`. Kiểm tra trang chat, widget, reload và lỗi mạng. | Đạt AC1–AC4 ở chế độ thử. Các nhánh khác không gọi Python. Tắt cờ cho lượt mới và kiểm tra Java hoạt động lại. |
+- Dùng lại `grpc.aio`, schema v1, kiểm tra dữ liệu, deadline, hủy và shutdown của PY-01. Client và server dùng `FULL` trực tiếp. Giữ nguyên số hiệu các trường và giá trị enum đã phát hành.
+- Chuyển phân loại, định tuyến, dựng prompt và gọi model sang Python. Tra FAQ trước cache, sau đó xét BUSINESS, RAG và GENERAL. Dùng provider giả có bộ đếm và adapter Gemini với SDK giả khi kiểm thử. Ghi riêng kết quả nếu có chạy model thật.
+- Dùng database `chatbot_db` riêng với schema `chatbot_ai`. Nạp FAQ, cache theo trợ lý, tài liệu và vector mẫu. Kiểm tra chuẩn hóa tiếng Việt, hạn dùng, lọc dữ liệu cá nhân, embedding và tìm kiếm kết hợp vector với full-text.
+- Thử BUSINESS với dữ kiện giả theo quyền của từng người dùng. Khi thiếu quyền hoặc dữ kiện, trả hướng dẫn an toàn. Tra cứu đơn hàng thật qua `GetOrderContext` thuộc mốc 2 vì [Java hiện cũng chưa có dữ kiện thật](../../apps/api/src/main/java/com/quochuy/ai/business/AiBusinessContextResolver.java#L31).
+
+**Nghiệm thu** · Chạy [ma trận kiểm thử Python](moc-1-python-ai.md#kiem-thu) và lưu bộ câu hỏi tái sử dụng ở mốc 2, nguồn kỳ vọng và thực tế, số lần gọi provider, usage, độ trễ và lỗi. FAQ/CACHE có 0 lần gọi model. Thử cả câu ngoài phạm vi RAG, thiếu quyền, timeout, hủy, lỗi provider và hai RPC độc lập. Đối chiếu [AC2, AC5 và AC6](requirements.md#acceptance) ở phạm vi Python.
 
 <a id="be-02"></a>
+<a id="moc-2"></a>
 
-### Ticket BE-02 · Spring Boot gọi GenerateReply cho nhánh GENERAL
+## Mốc 2 · Tích hợp Spring Boot trực tiếp với Python FULL
 
-**Mục tiêu.** Khi router Java chọn GENERAL, cho phép cấu hình nơi sinh câu trả lời. Giữ đường Java hiện tại khi chưa bật Python. Khi bật, gọi unary `chatbot.v1.ChatbotService/GenerateReply` với `GENERAL_ONLY`. Spring tiếp tục quản lý lượt, quyền, lịch sử, ghi tin và phát sự kiện.
+**Bàn giao** · Một lượt `USER_AI` đi từ React qua Spring tới Python và trở về đúng hội thoại. Phần việc Java của BE-02 nằm ở đây. Điểm tích hợp là [AiChatService.processNext](../../apps/api/src/main/java/com/quochuy/ai/chat/service/AiChatService.java#L34), ngay sau khi transaction nhận việc đã commit.
 
-**Phụ thuộc.** Đối chiếu [BE-01](be-01.md), [RPC-01](../../apps/contracts/proto/chatbot/v1/chatbot.proto) và [PY-01](../../apps/chatbot/README.md#py-01) trên checkout hiện tại. Đọc [hướng dẫn API](../../apps/api/AGENTS.md), [hướng dẫn Python](../../apps/chatbot/AGENTS.md) và [sơ đồ chuyển đổi](architecture-evolution.md#general). Nếu thiếu một phần, ghi rõ phụ thuộc còn thiếu trước khi đề xuất thay đổi.
+1. **Đo Java trước thay đổi.** Chạy [bộ câu hỏi mốc 1](moc-1-python-ai.md#kiem-thu) và kịch bản ba tin bên dưới trên PostgreSQL thử. Ghi cấu hình worker, pool, dữ liệu, tải và provider để có thể chạy lại trong cùng điều kiện.
+2. **Nối client.** Dùng [stub sinh từ Maven](../../apps/api/pom.xml#L245), thêm transport phù hợp, dùng lại channel và đóng khi dừng. Chọn loại stub, giới hạn RPC đồng thời, cách xử lý quá tải và deadline theo thời gian lease còn lại. Đối chiếu xác thực service, giới hạn byte/token và dữ liệu được gửi trước khi dùng dữ liệu thật.
+3. **Chọn đường xử lý một lần cho mỗi lượt.** Khi chọn Python, bỏ qua toàn bộ router Java. `ChatbotGrpcClient` dự kiến lấy các trường được phép gửi từ [AiReplyWork](../../apps/api/src/main/java/com/quochuy/ai/chat/model/AiReplyWork.java) và gọi [GenerateReply với FULL](../../docs/contracts/chatbot-v1.md#generate-reply). Giữ đường Java hiện có để đối chiếu và quay lui cho lượt mới. Chat người với người luôn bỏ qua AI.
+4. **Xử lý kết quả theo BE-01.** Kiểm tra ID, attempt, nguồn, nội dung và danh sách usage. Giữ transaction ghi tin, kiểm tra lại quyền và lease, phát sự kiện sau commit. Với `FULL`, Python ghi cache và usage chi tiết. Spring lưu liên kết, trạng thái và số đo RPC. Không gọi lại hoặc gọi bù Java khi lỗi.
+5. **Nối gRPC ngược.** Python gọi `GetOrderContext` khi cần dữ kiện thật. Spring xác minh lượt và quyền sở hữu, chỉ trả trạng thái được phép. Kiểm tra sai chủ, mất quyền, dữ kiện thiếu, RPC chậm và không còn thời gian. Giữ dữ kiện giả cho kiểm thử độc lập.
+6. **Chạy xuyên các tiến trình.** Dùng Python với provider giả, thử cả trang chat, widget, tải lại lịch sử và [địa chỉ STOMP](../../docs/known-issues.md#chat-stomp). Ghi rõ ca chỉ dùng server gRPC giả, ca dùng tiến trình Python và ca đã quan sát trên trình duyệt.
 
-**Điểm tích hợp cần rà soát**
+**Nghiệm thu** · Chạy [AC1–AC6](requirements.md#acceptance). Kiểm tra riêng từng nguồn. Mỗi lượt thử thành công gửi đúng một RPC, không gọi router hoặc embedding Java. Kiểm tra thêm các tình huống sau.
 
-1. Lần theo `AiReplyWorker → AiChatService.processNext → AiReplyTransactions.claimNext`. Khi nhận được [AiReplyWork](../../apps/api/src/main/java/com/quochuy/ai/chat/model/AiReplyWork.java), transaction nhận việc đã commit. Xác định nơi lấy `attempt` từ `claim` và ID tin từ câu hỏi.
-2. [AiResponseRouter](../../apps/api/src/main/java/com/quochuy/ai/chat/service/AiResponseRouter.java) chỉ gọi [GeneralAnswerGenerator](../../apps/api/src/main/java/com/quochuy/ai/general/GeneralAnswerGenerator.java) sau FAQ, cache, BUSINESS và RAG. `GeneralPrompt` thiếu ID và lịch sử có cấu trúc. Đề xuất cách truyền đủ dữ liệu cho adapter và giữ hành vi Java.
-3. Kiểm tra [Maven](../../apps/api/pom.xml), stub sinh từ schema chung và [client Python mẫu](../../apps/chatbot/examples/py01_client.py). Đề xuất loại stub, transport, vòng đời channel, giới hạn đồng thời, deadline và cách ánh xạ lỗi. Giải thích lựa chọn dựa trên số worker và thời gian còn lại của lượt. Giá trị thử local và cấu hình triển khai cần được ghi riêng.
-
-**Tiêu chí nghiệm thu phía Spring** · [Chính sách BE-01](requirements.md#be-01-policy) và [hợp đồng GenerateReply](../../docs/contracts/chatbot-v1.md#generate-reply) là căn cứ cho các ca dưới đây.
-
-| Ca cần kiểm tra | Bằng chứng mong đợi |
+| Kịch bản | Bằng chứng cần có |
 | --- | --- |
-| Cờ chọn Java hoặc Python | Khi cấu hình chọn Java, Spring vẫn chạy được với server Python đã tắt. Khi chọn Python, chỉ GENERAL gọi RPC. FAQ, CACHE, BUSINESS, RAG và chat người với người không gọi RPC này. Dùng dữ liệu giả để kiểm soát kết quả RAG và embedding. |
-| Thành công | Server giả nhận đúng UUID tin USER, `attempt`, hội thoại, mã trợ lý, câu hỏi và lịch sử đúng thứ tự. Kiểm tra ID, attempt, nguồn, nội dung và usage khi nhận kết quả. Lưu tối đa một tin AI, ánh xạ `GENERAL` sang `AiAnswerSource.AI`. |
-| Lỗi và quá tải | Thử server không sẵn sàng, quá hạn, hủy, vượt giới hạn, nội dung rỗng, sai ID hoặc attempt. Không lưu câu trả lời sai, không tự retry hay gọi bù Java cho cùng lượt. Kiểm tra trạng thái và mã lỗi đã lọc, không làm hỏng lượt mới. |
-| RPC chậm, BASE-02 và AC3 | Giữ RPC của M1 ở C1. Sau khi server nhận M1, gửi M2 ở C1 và M3 ở C2. M2 commit được nhưng chờ M1, M3 có thể hoàn tất với worker rảnh. Đo transaction, khóa và connection trong lúc chờ. |
-| Kết quả muộn, AC4 | Cho M1 hết lease hoặc làm attempt cũ mất hiệu lực trước khi trả kết quả. Kiểm tra kết quả cũ không thể ghi đè, thứ tự M2 và số tin thực lưu. |
-| Tài nguyên và quay lui | Xác minh các lượt dùng lại channel, client đóng channel khi dừng và cờ chọn Java có hiệu lực cho lượt mới. |
+| Giữ RPC của M1 trong hội thoại C1, gửi M2 ở C1 và M3 ở C2 | M2 commit ở `PENDING` trước khi thả M1. M3 hoàn tất khi còn worker rảnh và chưa đạt giới hạn RPC đồng thời. Đo thời điểm commit, khóa, transaction và connection Hikari trong lúc chờ theo [ca BE-01](../../apps/api/src/test/java/com/quochuy/ai/chat/Be01IT.java#L202). |
+| Gửi trùng, sai ID/attempt, kết quả rỗng hoặc muộn, hết lease, restart | Mỗi lượt thành công có một tin AI và một sự kiện sau commit. Lượt thất bại không tạo tin AI. Lượt cũ không ghi đè lượt mới. M1 không thấy M2. Worker tìm lại `PENDING`. |
+| Python tắt, timeout, hủy, quá tải hoặc đổi về Java | Lỗi RPC được ghi bằng mã đã lọc, không gọi bù. Khi chủ động chuyển về Java, lượt mới vẫn chạy dù Python tắt. Channel được dùng lại và đóng đúng lúc. |
+| So sánh với Java | Báo cáo theo từng nguồn về p50/p95 từ khi lưu câu hỏi đến khi lưu tin đáp, thông lượng, tỷ lệ lỗi, thời gian chờ hàng đợi, số lần gọi model và chi phí nếu đo được. |
 
-**Phạm vi bàn giao.** Kèm test, hướng dẫn cấu hình, lệnh tái hiện và cách quay lui. Ghi rõ ca dùng server gRPC giả, kết quả quan sát được và phần chưa xác minh. Bài kiểm tra React → Spring → tiến trình Python, widget, reload và [WebSocket](../../docs/known-issues.md) thuộc INT-01. Chưa chuyển router sang Python, tích hợp model thật, streaming hoặc queue nhập tài liệu.
+<a id="moc-3"></a>
 
-## Giai đoạn 3 · Từ model giả đến Gemini
+## Mốc 3 · Chuyển quyền sở hữu dữ liệu và hoàn thiện vận hành
 
-| Ticket | Phạm vi | Tiêu chí nghiệm thu |
-| --- | --- | --- |
-| LLM-01 | Thêm adapter Gemini, cấu hình qua môi trường, chuyển prompt GENERAL sang Python, chuẩn hóa metadata. | Test giả lập SDK trước. Khi có khóa thử, gọi một câu không nhạy cảm và đối chiếu model thực, latency, token. |
-| LLM-02 | Giới hạn đồng thời, xử lý quota, hủy và lỗi chưa rõ kết quả. Kiểm tra retry ở Spring, SDK và Python. | Provider giả đếm số lần gọi. Một timeout không gây gọi bù tự động sang Java. Log không lộ dữ liệu hội thoại. |
+**Bàn giao** · Python là bên duy nhất quản lý nghiệp vụ và dữ liệu AI. Spring giữ nghiệp vụ Store, quyền truy cập, lưu tin, trạng thái xử lý và realtime.
 
-## Giai đoạn 4 · Dữ liệu và logic chọn câu trả lời
+- Diễn tập chuyển dữ liệu trên bản sao. Đối soát ID, số dòng, checksum, nhóm tài liệu, phiên bản embedding, số chiều và lịch sử usage. Tạm dừng nhập hoặc đồng bộ thay đổi trước khi chuyển quyền ghi. Mỗi tập dữ liệu chỉ có một bên ghi tại một thời điểm.
+- Chuyển luồng nhập tài liệu hiện có sang Python. Kiểm tra định dạng, trích xuất, chia đoạn, embedding theo lô và kích hoạt chỉ mục chỉ sau khi hoàn tất. Thử tệp hỏng và khôi phục phiên bản trước.
+- Hoàn thiện Docker, cấu hình mạng nội bộ, health check, CI kiểm tra hợp đồng và test. Theo dõi độ trễ, tuổi hàng đợi, lỗi, tải CPU/RAM, quota và chi phí. Chốt ngưỡng chấp nhận từ số đo mốc 2.
+- Mở dần theo nhóm hội thoại với `FULL`. Diễn tập mất kết nối và [quay lui](requirements.md#rollback). Đối soát dữ liệu mới, các lượt còn chạy và quyền ghi trước khi mở lại lưu lượng.
 
-| Ticket | Phạm vi | Tiêu chí nghiệm thu |
-| --- | --- | --- |
-| DATA-01 | Chốt DB hoặc schema AI riêng. Kiểm kê bảng, file gốc, quan hệ ID và dữ liệu cần giữ. Tạo migration cho phần AI và diễn tập trên bản sao dev. | Chạy migration trên DB trống và bản sao. Đối chiếu số dòng và quyền. Tài khoản Python không đọc được đơn hàng. |
-| PY-02 | Chuyển FAQ, chuẩn hóa tiếng Việt và cache. Gắn phạm vi trợ lý, phiên bản và hạn dùng. Loại câu trả lời cá nhân hoặc phụ thuộc ngữ cảnh. | FAQ ưu tiên hơn cache. Test hai người dùng, hai trợ lý, cache hết hạn. Khi trúng FAQ hoặc cache, số lần gọi provider bằng 0. |
-| PY-03 | Dựng router, classifier và prompt builder theo thứ tự đã chốt. Dùng fake cho BUSINESS và RAG trước. | Chạy BASE-01 trực tiếp tại Python. Mỗi câu chỉ chọn một nguồn cuối, ghi nhận nhánh khác Java và lý do. |
-| BIZ-01 | Nối một nghiệp vụ mẫu tra cứu đơn hàng với Spring qua `GetOrderContext`. Dùng quyền của người gửi và dữ liệu tối thiểu. | Đạt AC5. Thử đơn đúng chủ, sai chủ, không có đơn và Spring quá hạn. Không suy đoán trạng thái. |
+**Nghiệm thu** · Đạt [AC9](requirements.md#acceptance), chạy lại AC1–AC6 sau chuyển đổi và lưu báo cáo đối soát, hướng dẫn triển khai, phục hồi, kết quả diễn tập. Chỉ sau đó mới gỡ các thành phần AI Java đã ngừng sử dụng, gồm router, provider, tác vụ nhập, thư viện Spring AI, cấu hình và quyền DB liên quan. Giữ khả năng phục hồi bằng phiên bản đã kiểm chứng.
 
-**Điều kiện tích hợp** — Router Python có thể được kiểm thử độc lập. Giữ lưu lượng thực ở chế độ đã xác minh cho tới khi có dữ liệu RAG.
+## Tra cứu mã cũ và phạm vi mở rộng
 
-## Giai đoạn 5 · RAG và quyền sở hữu toàn bộ câu trả lời
+Các mã sau giúp tra cứu lịch sử giao việc. Nhóm theo dõi tiến độ bằng ba mốc ở trên.
 
-| Ticket | Phạm vi | Tiêu chí nghiệm thu |
-| --- | --- | --- |
-| RAG-01 | Chuyển đọc PDF, text, ảnh và chia đoạn. Đối chiếu loại tệp UI cho chọn với extractor thực tế. Quyết định hỗ trợ DOCX hoặc báo rõ chưa hỗ trợ. | Bộ tệp giả có trang rỗng, ảnh, loại sai và file hỏng. Ghi được nguồn, số trang, thứ tự chunk và lỗi hợp lệ. |
-| RAG-02 | Tạo embedding theo batch có giới hạn, lưu phiên bản model, số chiều, checksum và chỉ mục pgvector. | Đối chiếu số lần gọi với vòng lặp Java, thử lỗi giữa batch và sai chiều. Không kích hoạt chỉ mục dang dở. |
-| RAG-03 | Dựng tìm kiếm vector kết hợp full-text. So sánh thứ hạng với ngưỡng tương đồng thật, thử câu hỏi ngoài phạm vi và lọc quyền tài liệu. | Đạt AC6. Báo cáo số câu lấy đúng tài liệu trong top K và số câu ngoài phạm vi bị nhận nhầm. |
-| INT-02 | Chuyển một nhóm hội thoại sang `FULL`. Python sở hữu router và prompt. Diễn tập sao chép dữ liệu, chuyển quyền ghi, đối soát và quay lui. | Chạy AC1–AC6 với cùng bộ dữ liệu. Một lượt chỉ đi qua một router chủ động gọi model. Tài liệu mới không bị bỏ sót khi chuyển. |
+| Mã trong lộ trình cũ | Phạm vi hiện tại |
+| --- | --- |
+| PY-00, PY-00A, RPC-01, PY-01, BE-01 | Nền tảng đã có, giữ nguyên bằng chứng kiểm thử |
+| BASE-01, PY-02, PY-03, LLM-01, LLM-02, RAG-03 | Mốc 1 xây bộ câu hỏi và nghiệp vụ Python. Mốc 2 dùng lại để đối chiếu |
+| BASE-02, BE-02, INT-01, INT-02 | Mốc 2 tích hợp thẳng `FULL`. Mốc 3 chuyển quyền ghi và diễn tập vận hành |
+| DATA-01, RAG-01, RAG-02, OPS-01, CLEAN-01 | Dữ liệu thử và truy xuất ở mốc 1. Chuyển dữ liệu, nhập tài liệu, vận hành và dọn mã ở mốc 3 |
+| BIZ-01 | Mốc 2 bổ sung gRPC Python → Spring để tra cứu đơn đã kiểm tra quyền |
+| MQ-01, MQ-02, MQ-03, STREAM-01, WEB-01 | Mở rộng riêng cho RabbitMQ xử lý tài liệu lớn và streaming. [AC7–AC8](requirements.md#acceptance) áp dụng khi triển khai các tính năng tương ứng |
 
-**Điều kiện chuyển** — Khi chưa có luồng nhập nền, dùng bản sao dữ liệu tại một thời điểm và tạm dừng nhập trong đợt thử hoặc đồng bộ phần thay đổi trước khi mở rộng. Chưa gỡ mã Java dự phòng.
-
-## Giai đoạn 6 · RabbitMQ và tài liệu nhiều trang
-
-| Ticket | Phạm vi | Tiêu chí nghiệm thu |
-| --- | --- | --- |
-| MQ-01 | Thiết kế job admin, kho tệp, outbox, exchange, queue, quyền, retry và hàng đợi lỗi. Spring trả 202 và mã job. | Tắt broker sau commit rồi khởi động lại. Lệnh còn phát được. Tài liệu không đi qua queue realtime. |
-| MQ-02 | Tạo process worker `aio-pika` dùng lại RAG-01 và RAG-02. Giới hạn số việc đồng thời và phục hồi job dở dang. | Dừng worker giữa chừng và sau commit trước ACK. Phát lại cùng job không tạo bản hoạt động thứ hai. |
-| MQ-03 | Phát sự kiện tiến độ và kết quả. Spring cập nhật bản chiếu, React tra cứu trạng thái, thông báo đúng lúc. | Đạt AC7 với tệp nhỏ trước, sau đó dùng PDF thử 500 trang. Tải lại UI, thử checksum sai, sự kiện STARTED đến muộn và job lỗi. |
-
-## Giai đoạn 7 · Streaming và vận hành
-
-| Ticket | Phạm vi | Tiêu chí nghiệm thu |
-| --- | --- | --- |
-| STREAM-01 | Thêm RPC server streaming từ provider qua Python đến Spring. Đặt thứ tự, giới hạn bộ đệm, hủy và kết quả cuối. | Giả lập người đọc chậm, mẫu bị hủy và provider trả lỗi giữa chừng. Không giữ transaction trong lúc stream. |
-| WEB-01 | Phát phần tạm qua WebSocket đúng hội thoại, ghép theo lượt, thay bằng tin đã lưu khi hoàn tất. | Đạt AC8 trên widget lẫn trang chat, thử mất kết nối, nhận lại sự kiện và reload. |
-| OPS-01 | Tách image hoặc entry point gRPC/worker, cấu hình Compose nội bộ, health check, CI kiểm tra schema và test. Đo tải, RAM, thời gian chờ, quota và chi phí. | Đạt AC9 trên môi trường thử. So sánh với BASE-02. Ghi rõ ngưỡng chấp nhận, lệnh chạy và rollback thực tế. |
-| CLEAN-01 | Sau khi đối soát, ngừng đường AI Java cũ theo từng phần, rà phụ thuộc Spring AI, tác vụ import, cấu hình và quyền truy cập. | Không còn luồng nào cần provider Java. Bảo toàn dữ liệu, lịch sử và kịch bản khôi phục phiên bản trước. |
-
-## Cập nhật trạng thái
-
-Ghi nhận commit hoặc PR, môi trường, lệnh đã chạy, tác động tới dữ liệu và kết quả theo từng tiêu chí. Khi còn thiếu bằng chứng, nêu ca chưa kiểm chứng và rủi ro. Tham chiếu [quy trình bàn giao](../../CONTRIBUTING.md) và [ghi nhận BE-01](be-01.md).
+Khi cập nhật tiến độ, liên kết PR hoặc commit, môi trường, lệnh tái hiện, kết quả từng tiêu chí và giới hạn kiểm chứng theo [quy trình bàn giao](../../CONTRIBUTING.md#verification).
